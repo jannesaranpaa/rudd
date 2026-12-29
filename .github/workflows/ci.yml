@@ -1,0 +1,117 @@
+# Continuous integration: everything that must pass before a PR can merge.
+#
+# The job names (backend, frontend, secrets, workflows) are the required status
+# checks in branch protection (#3), so rename them only together with those
+# settings. Steps call `just` recipes wherever possible, so CI runs exactly what
+# `just check` runs locally.
+#
+# Steps for tools that don't exist yet are added by the issues that introduce
+# them: frontend lint/typecheck/tests (#8), OpenAPI freshness (#6), i18n key
+# parity (#11), Storybook and Playwright (#13).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Cancel superseded runs of the same PR/branch to save minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    # A real Postgres, like local `just up`, for sqlx compile-time checks and
+    # `#[sqlx::test]` integration tests.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: rudd
+          POSTGRES_PASSWORD: rudd
+          POSTGRES_DB: rudd
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rudd -d rudd"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://rudd:rudd@localhost:5432/rudd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-llvm-cov
+      # The toolchain itself comes from backend/rust-toolchain.toml. Coverage
+      # also needs the LLVM tools for that exact toolchain.
+      - name: Install toolchain
+        working-directory: backend
+        run: rustup show active-toolchain && rustup component add llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Format
+        run: just fmt-check
+      - name: Clippy
+        run: just lint
+      - name: Tests with coverage
+        run: just coverage >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage
+          path: backend/target/coverage/lcov.info
+          if-no-files-found: ignore
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      # pnpm version comes from `packageManager` in frontend/package.json.
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      # --frozen-lockfile fails if package.json and the lockfile disagree.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so a secret committed and then removed is still caught.
+          fetch-depth: 0
+      # Backstop for .env.prod and friends: .gitignore is the first line of defense.
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  workflows:
+    name: workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Static checks for workflow files: syntax, expressions, shell scripts.
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
