@@ -1,0 +1,85 @@
+# Local development services. Start them with `just up`.
+#
+# These mirror what production uses on Scaleway:
+# - postgres: Serverless SQL Database. `pg_trgm` and `citext` ship with the
+#   image as contrib extensions and are enabled by migrations, so dev and prod
+#   set them up the same way.
+# - s3: Object Storage. RustFS is used because upstream MinIO no longer
+#   publishes container images.
+# - mail: Transactional Email. Mailpit catches every outgoing email and shows
+#   it at http://localhost:8025.
+#
+# Ports, users and passwords come from `.env` (copied from `.env.example` by
+# `just setup`). They are throwaway dev values and are never used in production.
+name: rudd
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rudd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rudd}
+      POSTGRES_DB: ${POSTGRES_DB:-rudd}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  s3:
+    image: rustfs/rustfs:1.1.0
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-rudd}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-rudd-dev-secret}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "${S3_PORT:-9000}:9000" # S3 API
+      - "${S3_CONSOLE_PORT:-9001}:9001" # web console
+    volumes:
+      - s3-data:/data
+
+  # One-shot job that creates the images bucket and makes only the `catalog/`
+  # prefix publicly readable, matching the production layout
+  # (docs/architecture.md §3.7). User images under `user/` stay private.
+  s3-init:
+    image: amazon/aws-cli:2.44.9
+    depends_on:
+      - s3
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-rudd}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-rudd-dev-secret}
+      AWS_DEFAULT_REGION: ${S3_REGION:-fr-par}
+      BUCKET: ${S3_BUCKET:-rudd-images}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        s3="aws --endpoint-url http://s3:9000 s3api"
+        # The S3 server takes a moment to accept requests after the container starts.
+        for i in $$(seq 1 30); do $$s3 list-buckets >/dev/null 2>&1 && break; sleep 1; done
+        $$s3 head-bucket --bucket "$$BUCKET" 2>/dev/null || $$s3 create-bucket --bucket "$$BUCKET"
+        $$s3 put-bucket-policy --bucket "$$BUCKET" --policy "{
+          \"Version\": \"2012-10-17\",
+          \"Statement\": [{
+            \"Effect\": \"Allow\",
+            \"Principal\": {\"AWS\": [\"*\"]},
+            \"Action\": [\"s3:GetObject\"],
+            \"Resource\": [\"arn:aws:s3:::$$BUCKET/catalog/*\"]
+          }]
+        }"
+        echo "bucket $$BUCKET ready"
+    restart: "no"
+
+  mail:
+    image: axllent/mailpit:v1.35
+    ports:
+      - "${SMTP_PORT:-1025}:1025" # SMTP
+      - "${MAIL_UI_PORT:-8025}:8025" # web UI
+
+volumes:
+  postgres-data:
+  s3-data:

@@ -1,0 +1,37 @@
+# The backend is a Cargo workspace whose root is also the `rudd` server
+# package. Starting as a single package keeps things simple. Extra crates
+# (e.g. an `xtask` for exporting the OpenAPI spec) can join `members` later
+# without moving the server.
+[workspace]
+members = ["."]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.101"
+license = "AGPL-3.0-only"
+repository = "https://github.com/jannesaranpaa/rudd"
+
+# Lints shared by every crate in the workspace. Each crate opts in with
+# `[lints] workspace = true`.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[package]
+name = "rudd"
+version = "0.0.0"
+description = "Backend server for Rudd, a platform for managing your makeup collection"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

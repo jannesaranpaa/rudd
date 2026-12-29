@@ -1,0 +1,14 @@
+{
+  "name": "rudd-frontend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mobile-first web app for Rudd, a platform for managing your makeup collection",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@10.29.3",
+  "engines": {
+    "node": ">=24",
+    "pnpm": ">=10"
+  },
+  "scripts": {}
+}

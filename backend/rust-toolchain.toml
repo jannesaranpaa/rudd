@@ -1,0 +1,6 @@
+# Pin the toolchain so local builds, CI and the release image all compile with
+# the same compiler and lints. Bump deliberately, in its own PR.
+[toolchain]
+channel = "1.101.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
