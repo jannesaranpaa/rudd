@@ -135,6 +135,16 @@ Code explains itself in comments:
   (`Closes #n`). The commits tell how it got there.
 - PRs are **merged with a merge commit**: no squash, no rebase-merge.
   fmt, clippy, lint and tests must pass first.
+- `main` is protected:
+  - changes land only through PRs
+  - the `backend`, `frontend`, `secrets` and `workflows` CI checks must pass
+    on a branch that is up to date with `main`
+  - force-pushes and deletion are blocked
+  - squash and rebase merging are disabled in the repo settings
+  - if you rename a CI job, update the required checks too
+- The owner reviews every PR before it's merged. Claude may merge PRs and
+  publish releases only after the owner says they've reviewed it. Use the
+  PR template in `.github/pull_request_template.md`.
 - Releases are GitHub Releases tagged `vX.Y.Z` (semver), and they deploy to
   production. Work is organized with milestones; future work goes into issues.
 - Only commit, push or open PRs when asked to.

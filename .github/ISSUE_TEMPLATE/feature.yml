@@ -1,0 +1,29 @@
+name: Feature
+description: Something Rudd should do, or a piece of work towards a milestone
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What should be possible, and for whom? Why does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: The concrete pieces of work, as a bullet list. Note anything explicitly out of scope.
+      placeholder: |
+        - ...
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Reference
+      description: The relevant section of docs/architecture.md or docs/development-plan.md, if any.
+  - type: markdown
+    attributes:
+      value: |
+        The definition of done (docs, OpenAPI, i18n, stories, tests, green CI) from `docs/development-plan.md` applies to every feature.
