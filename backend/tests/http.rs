@@ -1,100 +1,80 @@
-//! Integration tests for the application skeleton: health probes and the
-//! middleware stack (request ids, CORS, compression).
-//!
-//! Tests drive the real router built by [`rudd::app`] in memory, with
-//! `tower::ServiceExt::oneshot`, so no port is bound. Tests that need a
-//! working database read `DATABASE_URL` (provided by `just test` from `.env`
-//! locally, and by the Postgres service in CI).
+//! Integration tests for the application skeleton: health probes, the
+//! middleware stack (request ids, CORS, compression, panics) and the JSON
+//! fallbacks for unknown routes and methods.
+
+mod common;
 
 use axum::{
     Router,
     body::Body,
     http::{Method, Request, StatusCode, header},
+    routing::get,
 };
-use http_body_util::BodyExt;
-use rudd::{AppState, app, core::config::Config};
-use serde_json::Value;
-use tower::ServiceExt;
-
-const FRONTEND: &str = "https://rudd.example";
-
-/// Builds the app against `database_url`. The pool is lazy, so an
-/// unreachable URL only fails when something queries it.
-fn test_app(database_url: &str) -> Router {
-    let config = Config::from_lookup(|key| match key {
-        "DATABASE_URL" => Some(database_url.to_owned()),
-        "RUDD_FRONTEND_ORIGIN" => Some(FRONTEND.to_owned()),
-        _ => None,
-    })
-    .expect("test config is valid");
-    let db = rudd::core::db::pool(&config).expect("valid database url");
-    app(AppState::new(config, db))
-}
-
-/// The app wired to the real dev/CI database.
-fn app_with_db() -> Router {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set for integration tests: run `just up` and `just test`");
-    test_app(&url)
-}
-
-/// The app wired to a port where nothing listens.
-fn app_without_db() -> Router {
-    test_app("postgres://rudd:rudd@127.0.0.1:1/rudd")
-}
-
-async fn send(app: Router, request: Request<Body>) -> axum::response::Response {
-    app.oneshot(request).await.expect("router is infallible")
-}
-
-fn get(uri: &str) -> Request<Body> {
-    Request::get(uri).body(Body::empty()).unwrap()
-}
-
-async fn json(response: axum::response::Response) -> Value {
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    serde_json::from_slice(&bytes).expect("body is JSON")
-}
+use common::{FRONTEND, TestApp, test_config};
+use serde_json::json;
+use sqlx::PgPool;
 
 #[tokio::test]
 async fn liveness_is_ok_even_without_a_database() {
-    let response = send(app_without_db(), get("/healthz")).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json(response).await, serde_json::json!({ "status": "ok" }));
+    let res = TestApp::without_db().get("/healthz").await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.json(), json!({ "status": "ok" }));
 }
 
-#[tokio::test]
-async fn readiness_is_ok_when_the_database_answers() {
-    let response = send(app_with_db(), get("/readyz")).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json(response).await, serde_json::json!({ "status": "ok" }));
+#[sqlx::test(migrator = "rudd::core::db::MIGRATOR")]
+async fn readiness_is_ok_when_the_database_answers(db: PgPool) {
+    let res = TestApp::new(db).get("/readyz").await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.json(), json!({ "status": "ok" }));
 }
 
 #[tokio::test]
 async fn readiness_is_unavailable_without_a_database() {
-    let response = send(app_without_db(), get("/readyz")).await;
-    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(
-        json(response).await,
-        serde_json::json!({ "status": "unavailable" })
-    );
+    let res = TestApp::without_db().get("/readyz").await;
+    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.json(), json!({ "status": "unavailable" }));
 }
 
 #[tokio::test]
-async fn unknown_routes_are_not_found() {
-    let response = send(app_without_db(), get("/nope")).await;
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+async fn unknown_routes_get_the_standard_error() {
+    TestApp::without_db()
+        .get("/nope")
+        .await
+        .assert_error(StatusCode::NOT_FOUND, "route_not_found");
+}
+
+#[tokio::test]
+async fn unsupported_methods_get_the_standard_error() {
+    TestApp::without_db()
+        .delete("/healthz")
+        .await
+        .assert_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+}
+
+#[tokio::test]
+async fn panics_become_internal_errors_without_leaking_the_message() {
+    let config = test_config(common::UNREACHABLE_DB);
+    let router = rudd::core::http::with_middleware(
+        Router::new().route(
+            "/boom",
+            get(|| async {
+                panic!("secret internal detail");
+                #[allow(unreachable_code)]
+                ""
+            }),
+        ),
+        &config,
+    );
+    let app = TestApp::from_router(router, TestApp::without_db().db);
+    let res = app.get("/boom").await;
+    res.assert_error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+    assert!(!String::from_utf8_lossy(&res.body).contains("secret"));
 }
 
 #[tokio::test]
 async fn generates_a_request_id_when_none_is_sent() {
-    let response = send(app_without_db(), get("/healthz")).await;
-    let id = response
-        .headers()
-        .get("x-request-id")
-        .expect("response carries a request id")
-        .to_str()
-        .unwrap();
+    let res = TestApp::without_db().get("/healthz").await;
+    let id = res.headers["x-request-id"].to_str().unwrap();
     assert_eq!(id.len(), 36, "expected a UUID, got {id}");
 }
 
@@ -104,12 +84,11 @@ async fn keeps_an_incoming_request_id() {
         .header("x-request-id", "trace-me-123")
         .body(Body::empty())
         .unwrap();
-    let response = send(app_without_db(), request).await;
-    assert_eq!(response.headers()["x-request-id"], "trace-me-123");
+    let res = TestApp::without_db().send(request).await;
+    assert_eq!(res.headers["x-request-id"], "trace-me-123");
 }
 
-/// A browser preflight from the frontend: allowed, with credentials, and the
-/// request id header is both accepted and exposed.
+/// A browser preflight from the frontend: allowed, with credentials.
 #[tokio::test]
 async fn cors_preflight_from_the_frontend_is_allowed_with_credentials() {
     let request = Request::builder()
@@ -120,12 +99,14 @@ async fn cors_preflight_from_the_frontend_is_allowed_with_credentials() {
         .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
         .body(Body::empty())
         .unwrap();
-    let response = send(app_without_db(), request).await;
-    let headers = response.headers();
-    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], FRONTEND);
-    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+    let res = TestApp::without_db().send(request).await;
+    assert_eq!(res.headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], FRONTEND);
+    assert_eq!(
+        res.headers[header::ACCESS_CONTROL_ALLOW_CREDENTIALS],
+        "true"
+    );
     assert!(
-        headers[header::ACCESS_CONTROL_ALLOW_METHODS]
+        res.headers[header::ACCESS_CONTROL_ALLOW_METHODS]
             .to_str()
             .unwrap()
             .contains("PATCH")
@@ -138,13 +119,10 @@ async fn cors_exposes_the_request_id_to_the_frontend() {
         .header(header::ORIGIN, FRONTEND)
         .body(Body::empty())
         .unwrap();
-    let response = send(app_without_db(), request).await;
-    assert_eq!(
-        response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
-        FRONTEND
-    );
+    let res = TestApp::without_db().send(request).await;
+    assert_eq!(res.headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], FRONTEND);
     assert!(
-        response.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS]
+        res.headers[header::ACCESS_CONTROL_EXPOSE_HEADERS]
             .to_str()
             .unwrap()
             .contains("x-request-id")
@@ -160,13 +138,9 @@ async fn cors_never_allows_other_origins() {
         .header(header::ORIGIN, "https://evil.example")
         .body(Body::empty())
         .unwrap();
-    let response = send(app_without_db(), request).await;
-    let allowed = response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN);
-    assert_ne!(
-        allowed.map(|v| v.to_str().unwrap()),
-        Some("https://evil.example")
-    );
-    assert!(allowed.is_none_or(|v| v == FRONTEND));
+    let res = TestApp::without_db().send(request).await;
+    let allowed = res.headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+    assert!(allowed.is_none_or(|v| v == FRONTEND), "{allowed:?}");
 }
 
 /// Compression skips tiny bodies (tower-http's default threshold), so this
@@ -174,21 +148,16 @@ async fn cors_never_allows_other_origins() {
 /// middleware stack as the real app.
 #[tokio::test]
 async fn compresses_large_responses_when_the_client_accepts_it() {
-    let config = Config::from_lookup(|key| {
-        (key == "DATABASE_URL").then(|| "postgres://unused@localhost/x".to_owned())
-    })
-    .unwrap();
+    let config = test_config(common::UNREACHABLE_DB);
     let router = rudd::core::http::with_middleware(
-        Router::new().route(
-            "/big",
-            axum::routing::get(|| async { "rudd ".repeat(1000) }),
-        ),
+        Router::new().route("/big", get(|| async { "rudd ".repeat(1000) })),
         &config,
     );
+    let app = TestApp::from_router(router, TestApp::without_db().db);
     let request = Request::get("/big")
         .header(header::ACCEPT_ENCODING, "gzip")
         .body(Body::empty())
         .unwrap();
-    let response = send(router, request).await;
-    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+    let res = app.send(request).await;
+    assert_eq!(res.headers[header::CONTENT_ENCODING], "gzip");
 }
