@@ -1,0 +1,14 @@
+//! # Core
+//!
+//! Cross-cutting building blocks shared by every domain: configuration,
+//! telemetry, the database pool, HTTP middleware and health probes. Domain
+//! code (under `crate::domains`, added as features arrive) depends on `core`.
+//! `core` never depends on a domain.
+//!
+//! See `docs/architecture.md` §3.4.
+
+pub mod config;
+pub mod db;
+pub mod health;
+pub mod http;
+pub mod telemetry;
