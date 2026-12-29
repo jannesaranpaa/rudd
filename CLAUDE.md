@@ -57,8 +57,12 @@ Run `just check` before you say work is done.
 - Use the compile-time checked `sqlx::query!` / `query_as!` macros. After
   changing a query, run `just sqlx-prepare` and commit `.sqlx/`.
 - Every route has a `#[utoipa::path]` with a summary, a description, all
-  response codes and a tag. After changing the API, run `just openapi` and
-  commit the result.
+  response codes and a tag, and is registered with `routes!` on an
+  `OpenApiRouter`. Declare new tags (with a description) in `core::openapi`,
+  and use its shared error responses (`NotFound`, `ValidationFailed`,
+  `Internal`…) instead of repeating `ErrorBody`. `tests/openapi.rs` fails
+  for any route below this bar. After changing the API, run `just openapi`
+  and commit `api/openapi.json`. CI fails if it's stale.
 - Errors are `AppError` (`core::error`) with a stable `code` such as
   `products.version_conflict`. **The backend never returns user-facing
   text.** Return `AppResult<T>` and use `?`. `sqlx::Error::RowNotFound`
