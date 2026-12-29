@@ -1,0 +1,283 @@
+//! # Configuration
+//!
+//! All runtime configuration comes from environment variables, and is parsed
+//! **once** at startup into a typed [`Config`]. Nothing else in the codebase
+//! reads the environment. That way every setting the server understands is
+//! listed here, with its default, and a typo fails at boot instead of at the
+//! first request that needs the value.
+//!
+//! Parsing goes through a lookup function, not [`std::env`] directly, so tests
+//! can feed in exactly the variables they want without touching the process
+//! environment (which is shared between parallel tests).
+//!
+//! | Variable | Default | Meaning |
+//! |----------|---------|---------|
+//! | `DATABASE_URL` | *(required)* | Postgres connection string |
+//! | `PORT` | – | Port to listen on, on all interfaces. Set by Scaleway Serverless Containers. Wins over `RUDD_BIND_ADDR` |
+//! | `RUDD_BIND_ADDR` | `127.0.0.1:8080` | Full socket address to listen on |
+//! | `RUDD_FRONTEND_ORIGIN` | `http://localhost:5173` | The single browser origin allowed by CORS (with credentials) |
+//! | `RUDD_LOG_FORMAT` | `pretty` | `pretty` for humans, `json` for production log ingestion |
+//! | `RUDD_REQUEST_TIMEOUT_SECS` | `30` | Requests running longer than this get `408 Request Timeout` |
+//! | `RUDD_DB_MAX_CONNECTIONS` | `5` | Pool size. Kept small because the database is serverless |
+//!
+//! Log *levels* are controlled with the standard `RUST_LOG` variable (see
+//! [`crate::core::telemetry`]).
+
+use std::{fmt, net::SocketAddr, str::FromStr, time::Duration};
+
+use axum::http::HeaderValue;
+
+/// Typed server configuration. Built once in `main` and shared through
+/// [`crate::AppState`].
+#[derive(Clone)]
+pub struct Config {
+    /// Address the HTTP server listens on.
+    pub bind_addr: SocketAddr,
+    /// Postgres connection string. Contains a password, so it's deliberately
+    /// left out of the [`Debug`] output.
+    pub database_url: String,
+    /// Maximum number of pooled database connections.
+    pub db_max_connections: u32,
+    /// The frontend's origin (scheme + host + port), e.g. `https://rudd.jssa.fi`.
+    /// It's the only origin allowed to make credentialed cross-origin requests.
+    pub frontend_origin: HeaderValue,
+    /// How log lines are rendered.
+    pub log_format: LogFormat,
+    /// Upper bound for handling a single request.
+    pub request_timeout: Duration,
+}
+
+/// How log lines are rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogFormat {
+    /// Colored, multi-field lines for local development.
+    Pretty,
+    /// One JSON object per line, for log collection in production.
+    Json,
+}
+
+/// Why the configuration couldn't be built. Messages name the variable, so a
+/// failed boot says exactly what to fix.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ConfigError {
+    /// A required variable is not set.
+    #[error("environment variable {0} is required but not set")]
+    Missing(&'static str),
+    /// A variable is set but can't be parsed.
+    #[error("environment variable {name} has an invalid value {value:?}: {reason}")]
+    Invalid {
+        /// Name of the variable.
+        name: &'static str,
+        /// The value that was rejected.
+        value: String,
+        /// What was expected instead.
+        reason: String,
+    },
+}
+
+impl Config {
+    /// Builds the configuration from the process environment.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// Builds the configuration from any key → value lookup. Used by
+    /// [`Config::from_env`] and by tests.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        // `PORT` is the serverless platform's contract. When it's present we
+        // must listen on all interfaces, or the platform can't reach us.
+        let bind_addr = match lookup("PORT") {
+            Some(port) => {
+                let port: u16 = parse("PORT", &port)?;
+                SocketAddr::from(([0, 0, 0, 0], port))
+            }
+            None => parse_or(&lookup, "RUDD_BIND_ADDR", "127.0.0.1:8080")?,
+        };
+
+        let database_url = lookup("DATABASE_URL")
+            .filter(|v| !v.is_empty())
+            .ok_or(ConfigError::Missing("DATABASE_URL"))?;
+
+        let origin =
+            lookup("RUDD_FRONTEND_ORIGIN").unwrap_or_else(|| "http://localhost:5173".to_owned());
+        let frontend_origin = parse_origin(&origin)?;
+
+        Ok(Self {
+            bind_addr,
+            database_url,
+            db_max_connections: parse_or(&lookup, "RUDD_DB_MAX_CONNECTIONS", "5")?,
+            frontend_origin,
+            log_format: parse_or(&lookup, "RUDD_LOG_FORMAT", "pretty")?,
+            request_timeout: Duration::from_secs(parse_or(
+                &lookup,
+                "RUDD_REQUEST_TIMEOUT_SECS",
+                "30",
+            )?),
+        })
+    }
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("bind_addr", &self.bind_addr)
+            .field("database_url", &"<redacted>")
+            .field("db_max_connections", &self.db_max_connections)
+            .field("frontend_origin", &self.frontend_origin)
+            .field("log_format", &self.log_format)
+            .field("request_timeout", &self.request_timeout)
+            .finish()
+    }
+}
+
+impl FromStr for LogFormat {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "pretty" => Ok(Self::Pretty),
+            "json" => Ok(Self::Json),
+            _ => Err("expected `pretty` or `json`".to_owned()),
+        }
+    }
+}
+
+/// Parses a variable's value, turning parse failures into [`ConfigError::Invalid`].
+fn parse<T>(name: &'static str, value: &str) -> Result<T, ConfigError>
+where
+    T: FromStr,
+    T::Err: fmt::Display,
+{
+    value.parse().map_err(|e: T::Err| ConfigError::Invalid {
+        name,
+        value: value.to_owned(),
+        reason: e.to_string(),
+    })
+}
+
+/// Parses an optional variable, falling back to `default` when it's unset.
+fn parse_or<T>(
+    lookup: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+    default: &str,
+) -> Result<T, ConfigError>
+where
+    T: FromStr,
+    T::Err: fmt::Display,
+{
+    parse(name, &lookup(name).unwrap_or_else(|| default.to_owned()))
+}
+
+/// Validates the CORS origin. Browsers compare origins byte for byte, so a
+/// trailing slash or a path would silently break every credentialed request.
+/// It's better to refuse to start.
+fn parse_origin(value: &str) -> Result<HeaderValue, ConfigError> {
+    let invalid = |reason: &str| ConfigError::Invalid {
+        name: "RUDD_FRONTEND_ORIGIN",
+        value: value.to_owned(),
+        reason: reason.to_owned(),
+    };
+    let rest = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+        .ok_or_else(|| invalid("must start with http:// or https://"))?;
+    if rest.is_empty() || rest.contains('/') {
+        return Err(invalid(
+            "must be scheme://host[:port] with no path or trailing slash",
+        ));
+    }
+    HeaderValue::from_str(value).map_err(|_| invalid("contains characters not allowed in a header"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    /// Builds a config from a fixed set of variables.
+    fn config(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        Config::from_lookup(|k| vars.get(k).cloned())
+    }
+
+    const DB: (&str, &str) = ("DATABASE_URL", "postgres://u:p@localhost/db");
+
+    #[test]
+    fn defaults_apply_when_only_database_url_is_set() {
+        let c = config(&[DB]).unwrap();
+        assert_eq!(c.bind_addr, "127.0.0.1:8080".parse().unwrap());
+        assert_eq!(c.frontend_origin, "http://localhost:5173");
+        assert_eq!(c.log_format, LogFormat::Pretty);
+        assert_eq!(c.request_timeout, Duration::from_secs(30));
+        assert_eq!(c.db_max_connections, 5);
+    }
+
+    #[test]
+    fn database_url_is_required() {
+        assert_eq!(
+            config(&[]).unwrap_err(),
+            ConfigError::Missing("DATABASE_URL")
+        );
+        assert_eq!(
+            config(&[("DATABASE_URL", "")]).unwrap_err(),
+            ConfigError::Missing("DATABASE_URL")
+        );
+    }
+
+    #[test]
+    fn port_binds_all_interfaces_and_wins_over_bind_addr() {
+        let c = config(&[DB, ("PORT", "9999"), ("RUDD_BIND_ADDR", "127.0.0.1:1")]).unwrap();
+        assert_eq!(c.bind_addr, "0.0.0.0:9999".parse().unwrap());
+    }
+
+    #[test]
+    fn invalid_values_name_the_variable() {
+        let err = config(&[DB, ("RUDD_LOG_FORMAT", "xml")]).unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                name: "RUDD_LOG_FORMAT",
+                ..
+            }
+        ));
+
+        let err = config(&[DB, ("PORT", "eighty")]).unwrap_err();
+        assert!(matches!(err, ConfigError::Invalid { name: "PORT", .. }));
+    }
+
+    #[test]
+    fn origin_must_be_exact() {
+        for bad in [
+            "rudd.jssa.fi",
+            "https://rudd.jssa.fi/",
+            "https://rudd.jssa.fi/app",
+            "https://",
+        ] {
+            let err = config(&[DB, ("RUDD_FRONTEND_ORIGIN", bad)]).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    ConfigError::Invalid {
+                        name: "RUDD_FRONTEND_ORIGIN",
+                        ..
+                    }
+                ),
+                "{bad} should be rejected"
+            );
+        }
+        let c = config(&[DB, ("RUDD_FRONTEND_ORIGIN", "https://rudd.jssa.fi")]).unwrap();
+        assert_eq!(c.frontend_origin, "https://rudd.jssa.fi");
+    }
+
+    #[test]
+    fn debug_output_hides_the_database_url() {
+        let c = config(&[DB]).unwrap();
+        let debug = format!("{c:?}");
+        assert!(!debug.contains("u:p@"), "{debug}");
+        assert!(debug.contains("<redacted>"));
+    }
+}
