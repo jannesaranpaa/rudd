@@ -1,0 +1,610 @@
+# Rudd — Architecture
+
+This document describes *how* Rudd is built. The product vision lives in
+[`plan.md`](../plan.md); the milestone plan lives in
+[`development-plan.md`](development-plan.md). When the code and this document
+disagree, fix one of them in the same PR.
+
+---
+
+## 1. System overview
+
+```
+                ┌──────────────────────────────┐
+  browser/PWA   │  frontend (static, Vite)      │  Scaleway Object Storage
+  ───────────►  │  React + TanStack + Tailwind  │  bucket website + Edge Services (CDN, TLS)
+                └──────────────┬───────────────┘
+                               │ fetch (credentials: include), JSON over HTTPS
+                               ▼
+                ┌──────────────────────────────┐
+                │  backend (Rust, axum)         │  Scaleway Serverless Container
+                │  /api/v1/*, /docs, /openapi   │
+                └───────┬──────────────┬───────┘
+                        │ sqlx         │ S3 API
+                        ▼              ▼
+                 PostgreSQL       Object Storage (images)
+                 (Scaleway)       (Scaleway S3)
+                        ▲
+                        │ server-side proxy (lookup / import)
+                 Open Beauty Facts API
+```
+
+- **Frontend**: a static SPA, installable as a PWA. It keeps its data in
+  TanStack DB collections that are persisted to IndexedDB, so the app opens
+  instantly and works from cache while it syncs.
+- **Backend**: one stateless axum service. It owns every write, enforces
+  privacy, and is the only thing that talks to Postgres, S3 and Open Beauty
+  Facts.
+- **Domains**: the frontend is served from `rudd.jssa.fi` and the API from
+  `api.rudd.jssa.fi`. They are the *same site* (registrable domain `jssa.fi`),
+  so `SameSite=Lax` session cookies work with CORS `credentials: include`. The
+  session cookie is host-only on `api.rudd.jssa.fi`, and CORS allows exactly
+  `https://rudd.jssa.fi`. Both origins are config values, so moving to a
+  dedicated domain later is a config change.
+
+## 2. Repository layout
+
+```
+/
+├── CLAUDE.md               Conventions for contributors (human and AI)
+├── plan.md                 Product vision
+├── docs/                   Architecture, development plan, ADRs
+├── justfile                Task runner: every dev command goes through `just`
+├── compose.yaml            Dev services: postgres, S3 (MinIO), mailpit
+├── api/openapi.json        Generated OpenAPI spec (committed, checked in CI)
+├── backend/                Cargo workspace
+│   ├── Cargo.toml
+│   ├── migrations/         sqlx migrations (timestamped, forward-only)
+│   ├── .sqlx/              sqlx offline query metadata (committed)
+│   ├── src/
+│   │   ├── main.rs         Binary: config → pool → router → serve
+│   │   ├── lib.rs          Builds the router (shared by main and tests)
+│   │   ├── core/           Cross-cutting: config, db, error, auth extractor,
+│   │   │                   visibility, pagination, storage, openapi
+│   │   └── domains/<name>/ One folder per domain (see §4)
+│   └── tests/              Integration tests (one file per domain + flows)
+├── frontend/
+│   ├── project.inlang/     Paraglide config
+│   ├── messages/{en,fi}.json
+│   ├── src/
+│   │   ├── routes/         TanStack Router file-based routes
+│   │   ├── features/<domain>/  Collections, hooks, domain components
+│   │   ├── components/ui/  Design-system components (+ .stories, .test)
+│   │   ├── lib/api/        Generated `schema.d.ts` + openapi-fetch client
+│   │   ├── lib/db/         Collection setup + IndexedDB persistence
+│   │   ├── lib/i18n/       Paraglide runtime helpers, Intl formatters
+│   │   └── styles/         Tailwind theme tokens
+│   ├── e2e/                Playwright tests
+│   └── .storybook/
+└── .github/workflows/      CI, release, deploy
+```
+
+## 3. Backend
+
+### 3.1 Stack
+
+| Concern            | Choice |
+|--------------------|--------|
+| Language           | Rust, edition 2024, stable toolchain pinned in `rust-toolchain.toml` |
+| HTTP               | axum 0.8 + tower / tower-http (CORS, tracing, compression, request id, timeouts) |
+| Database           | sqlx (Postgres) using `query!` / `query_as!` compile-time checked macros; offline metadata in `.sqlx/` |
+| OpenAPI            | utoipa + utoipa-axum (`OpenApiRouter`) + utoipa-swagger-ui at `/docs` |
+| Passwords          | argon2 (argon2id) |
+| S3                 | aws-sdk-s3 with Scaleway endpoint |
+| Images             | `image` crate: decode, apply EXIF orientation, resize, re-encode (this strips all metadata) |
+| Email              | lettre over SMTP (Scaleway Transactional Email in prod, mailpit in dev) |
+| Rate limiting      | tower_governor on auth endpoints |
+| Config             | environment variables, parsed once into a typed `Config` |
+| Observability      | tracing + tracing-subscriber with JSON output in prod |
+| Validation         | `validator` derive on request DTOs, plus domain checks in services |
+
+### 3.2 Domain modules
+
+Each domain is a folder under `backend/src/domains/` that owns one piece of the
+app, usually one or two tables.
+
+```
+domains/products/
+├── mod.rs        Module docs (what the domain is and why), re-exports, `router()`
+├── model.rs      Row structs and domain types
+├── dto.rs        Request and response types (serde + utoipa::ToSchema)
+├── repo.rs       All SQL for this domain. Nothing else touches these tables directly.
+├── service.rs    Business logic that combines repo calls, transactions, rules
+└── routes.rs     Handlers with `#[utoipa::path]` docs
+```
+
+Rules:
+- Every domain exposes **basic CRUD** plus any specific routes it needs.
+- One domain may call another domain's `service` functions. It never uses
+  another domain's `repo`. This keeps each domain's SQL in one place.
+- Handlers stay thin: extract → validate → call service → map to DTO.
+- Public and owner DTOs are **separate types**. For example,
+  `UnitOwnerDto` has the price and `UnitPublicDto` does not. This way a private
+  field can't leak by accident.
+
+### 3.3 Domain list
+
+| Domain        | Tables (main) | Notes |
+|---------------|---------------|-------|
+| `auth`        | `users`, `credentials`, `sessions`, `email_tokens` | Register, login, logout, sessions, email verification, password reset |
+| `accounts`    | `profiles`, `user_settings` | Display name, avatar, locale, timezone, currency, theme, default visibility. GDPR export and deletion |
+| `brands`      | `brands` | Wiki-editable, versioned |
+| `taxonomy`    | `categories`, `product_types` | Seeded, read-only through the API. Labels are translation keys |
+| `ingredients` | `ingredients`, `ingredient_aliases` | INCI normalization and parsing |
+| `products`    | `products`, `variants`, `variant_ingredients`, `product_categories`, `product_types_link` | Wiki-style catalog with variants (shades). EAN lives on the variant |
+| `revisions`   | `revisions` | Generic edit history and revert for brands and products |
+| `discussions` | `discussion_posts` | Talk page per product (flat) |
+| `media`       | `images` | Upload, process, store, signed URLs |
+| `openbeauty`  | (none, cache table optional) | Open Beauty Facts lookup and import |
+| `collection`  | `collection_items`, `units` | "I own this variant" plus physical units |
+| `usage`       | `usage_entries` | Single uses, run-out, stats and estimates |
+| `looks`       | `looks`, `look_items` | Daily auto-looks, custom looks, routines |
+| `photos`      | `photos` | User photos linked to a look |
+| `reviews`     | `reviews`, `review_votes` | Public product reviews and helpfulness votes |
+| `comments`    | `comments` | Comments on looks, photos and usage entries |
+| `social`      | `friendships`, `blocks`, `reports` | Friend requests, blocking, reporting |
+| `search`      | (views and indexes) | Unified search endpoint |
+
+### 3.4 Cross-cutting core
+
+- **Errors**: `core::error::AppError` maps to an RFC 7807-style JSON body:
+  ```json
+  { "code": "products.version_conflict", "status": 409, "details": { "current": { … } } }
+  ```
+  The backend **never returns user-facing text**. `code` is a stable
+  identifier. The frontend maps it to the translation key `error_<code>` and
+  falls back to a generic message per status. Validation errors list field
+  paths with their codes.
+- **Auth extractor**: `CurrentUser` (required) and `MaybeUser` (optional).
+  These are the only way a handler learns who is calling.
+- **Visibility** (§6.2): one module that provides both the Rust check
+  `can_view(viewer, owner, visibility)` and the SQL fragment used in list
+  queries, so the rule is written in exactly one place.
+- **Pagination**: keyset (cursor) pagination with an opaque `cursor`, `limit`
+  ≤ 100, and responses shaped `{ items, nextCursor }`.
+- **IDs and time**: UUIDv7 primary keys (sortable). All instants are
+  `timestamptz` in UTC. "Calendar days" from the user's point of view are
+  stored as `date` values that the client computed in the user's timezone
+  (§6.4).
+- **JSON**: `camelCase` on the wire (`#[serde(rename_all = "camelCase")]`).
+
+### 3.5 API conventions
+
+- Base path is `/api/v1`. The spec is at `/openapi.json` and Swagger UI at
+  `/docs`.
+- Every route has a `#[utoipa::path]` with a summary, a description, every
+  response status, and examples where they help. Tags group routes by domain.
+- Optimistic concurrency on wiki entities: each response carries `version`.
+  `PATCH` must send `expectedVersion`. If it doesn't match, the response is
+  `409 products.version_conflict` with the current state in `details`. To
+  overwrite, the client re-sends with `force: true`. The server records the
+  overwrite in the revision and the last write wins.
+- Mutations return the full updated resource, so the client can reconcile its
+  optimistic state without a second fetch.
+- A `just openapi` command exports the spec to `api/openapi.json`. CI fails if
+  the committed file is stale.
+
+### 3.6 Authentication
+
+The design keeps the user separate from how they prove who they are, so OTP
+and OAuth can be added later as new credential kinds without touching
+`users` or `sessions`.
+
+- `users(id, email citext unique, email_verified_at, created_at, deleted_at, is_admin)`
+- `credentials(id, user_id, kind enum('password'|'otp'|'oauth'), provider, subject, secret_hash, created_at, last_used_at)`.
+  Version 1 only implements `password`.
+- `sessions(id, user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip)`:
+  - The token is 32 random bytes. Only its SHA-256 hash is stored.
+  - The cookie is `rudd_session`: `HttpOnly; Secure; SameSite=Lax; Path=/`, on the API host.
+  - Expiry slides: 30 days, refreshed on use at most once per hour.
+- `email_tokens(id, user_id, purpose enum('verify'|'reset'), token_hash, expires_at, used_at)`.
+- CSRF: `SameSite=Lax`, plus requiring the `Origin` header to match the
+  configured frontend origin on every non-GET request.
+- Login and reset endpoints are rate-limited. Login returns the same error
+  whether the email is unknown or the password is wrong.
+- Users can list their sessions and revoke them ("log out other devices").
+
+### 3.7 Images
+
+Images are uploaded **through the API** as multipart. The backend validates
+the type and size (≤ 15 MB), decodes the image, applies EXIF orientation,
+re-encodes it (which drops all EXIF/GPS data), and produces a `thumb` (~400px)
+and a `display` (~1600px) size.
+
+- **Catalog images** (products, brands) go to a public-read prefix and are
+  served through the CDN.
+- **User images** (photos, avatars) go to a private prefix. The API returns
+  short-lived presigned GET URLs, but only after the visibility check passes.
+- `images(id, owner_id, kind, storage_key, width, height, created_at)` is
+  referenced from products, variants, photos and profiles.
+
+### 3.8 Open Beauty Facts
+
+- The backend proxies OBF lookups by EAN (`/api/v2/product/{code}`) and by
+  text search. It sends a generic `User-Agent: Rudd/<version> (+<repo url>)`.
+- When a scan or search finds nothing in our catalog, the frontend shows the
+  OBF results inline. One tap imports the product: a product, a variant with
+  the EAN, the INCI list parsed (§6.6), brand matched or created, and the image
+  copied into our storage.
+- Imported entities store `source = 'open_beauty_facts'` and `source_ref`
+  (the OBF code). The product page shows an attribution line and links to the
+  OBF page.
+- **Licensing**: OBF data is under ODbL and images under CC BY-SA. **Decision:**
+  Rudd's catalog data (brands, products, variants, ingredients) is published
+  under ODbL, and imported images keep their CC BY-SA attribution. Users'
+  personal data (collections, usage, looks, photos) is not part of the catalog
+  database and is not covered. The footer and the API docs state the catalog
+  licence. A public catalog dump is a backlog item.
+
+## 4. Data model
+
+The full schema lives in `backend/migrations/`. This section covers the shape
+and the reasoning behind it.
+
+```mermaid
+erDiagram
+  users ||--o{ credentials : has
+  users ||--o{ sessions : has
+  users ||--|| profiles : has
+  brands ||--o{ products : makes
+  products ||--o{ variants : "has shades"
+  variants ||--o{ variant_ingredients : "ordered INCI"
+  ingredients ||--o{ variant_ingredients : ""
+  ingredients ||--o{ ingredient_aliases : ""
+  products }o--o{ categories : tagged
+  products }o--o{ product_types : tagged
+  users ||--o{ collection_items : owns
+  variants ||--o{ collection_items : ""
+  collection_items ||--o{ units : "physical items"
+  units ||--o{ usage_entries : ""
+  looks ||--o{ usage_entries : "daily look"
+  looks ||--o{ look_items : ""
+  variants ||--o{ look_items : ""
+  looks ||--o{ photos : ""
+  products ||--o{ reviews : ""
+  reviews ||--o{ review_votes : ""
+```
+
+### 4.1 Catalog
+
+- `brands(id, name, slug, description, image_id, version, source, source_ref, …)`
+- `products(id, brand_id, name, description, image_id, version, source, source_ref, created_by, …)`
+- `variants(id, product_id, name /* shade */, ean, pao_months, image_id, …)`.
+  `ean` is unique when not null.
+- `variant_ingredients(variant_id, position, ingredient_id)`. **INCI lives on
+  the variant**, because shades differ in their colorants (CI numbers) and
+  because OBF data is per EAN. When a user adds a variant, the UI offers to
+  copy the list from a sibling variant.
+- `categories(id, key)` holds the fixed set: skincare, makeup, lip, eye, face,
+  lash, brow, skin, hair, scent, accessory, clothing.
+- `product_types(id, key)` is a seeded list (§8). Products link to many
+  categories and many types.
+- Products, brands and variants are **wiki-editable by any signed-in user**.
+
+### 4.2 Revisions (edit history)
+
+`revisions(id, entity_type, entity_id, version, snapshot jsonb, author_id, summary, forced boolean, created_at)`
+
+- Every successful edit of a brand or product aggregate (the product with its
+  variants, INCI and tags) writes a revision holding the full snapshot after
+  the edit. This happens in the same transaction and bumps `version`.
+- History is a list of revisions. The UI computes diffs between snapshots on
+  the client.
+- A **revert** applies an older snapshot as a *new* revision, so history is
+  never rewritten.
+
+### 4.3 Collection
+
+- `collection_items(id, user_id, variant_id, rating_half_stars smallint null /* 1–10 */, notes, visibility, created_at)`.
+  This is "I have this product/shade" and holds the user's **private opinion**.
+  It is unique per (user, variant).
+- `units(id, collection_item_id, acquired_on, price_minor bigint, currency char(3), opened_on, expires_on, expiry_months, finished_on, is_active, notes, visibility)`.
+  Each row is one physical container.
+  - Expiry is either an explicit `expires_on` or `opened_on + expiry_months`.
+    `expiry_months` defaults to the variant's `pao_months`.
+  - **Active unit**: at most one unit per collection item is active. A partial
+    unique index enforces this. If none is explicitly active, the oldest
+    opened unit that isn't finished receives usages, and if nothing is opened,
+    the oldest acquired one. The user can switch.
+  - **Prices never appear in public or friends DTOs.**
+
+### 4.4 Usage and looks
+
+- `looks(id, user_id, kind enum('daily'|'custom'|'routine'), name, look_date date null, notes, visibility, …)`
+  - `daily`: created automatically the first time a usage is recorded on a
+    date. Unique per (user, look_date).
+  - `custom`: an ad-hoc combination ("that party look").
+  - `routine`: a reusable template ("evening skincare").
+- `look_items(look_id, variant_id, position)` for custom looks and routines.
+  These reference *variants*, not units, so a routine still works after a
+  unit runs out and is replaced. Daily looks have no `look_items`: their
+  contents come from their usage entries.
+- `usage_entries(id, user_id, unit_id, daily_look_id, used_on date, used_at timestamptz, via_look_id null, comment, visibility)`
+  - **Every usage belongs to a daily look** (`daily_look_id`).
+  - Using a custom look or routine creates one usage entry per item, resolved
+    to that variant's active unit, all with `via_look_id` set. That way "used
+    as part of *Evening routine*" is kept and can be shown.
+  - Items the user doesn't own, or has no unfinished unit of, are reported
+    back so the UI can say "skipped 1 product you don't have".
+- **Running out** sets `units.finished_on`. The next unit becomes active
+  automatically.
+
+### 4.5 Usage statistics
+
+These definitions are implemented in `usage::stats`. The thresholds are
+constants in config.
+
+- `uses(u)` is the count of usage entries on unit `u`. Only **finished** units
+  count toward statistics.
+- `product_avg(p)` is the mean of `uses(u)` over finished units of product
+  `p`, across all users. It is shown only when the sample is **n ≥ 5**. It is
+  an anonymous aggregate (see open questions about private data).
+- `user_factor(user)` is the mean of `uses(u) / product_avg(product(u))` over
+  the user's finished units whose product has a valid average. It is shown
+  only when the user has **≥ 3** such units, and is otherwise treated as 1.0.
+- `estimate(user, p) = product_avg(p) × user_factor(user)`. The remaining
+  uses on an active unit are `estimate − uses(active unit)`. A unit is
+  **"running low"** when ≤ 15% of the estimate remains.
+- "Expiring soon" means the effective expiry is within 30 days.
+
+### 4.6 Photos, reviews, comments, social
+
+- `photos(id, user_id, image_id, taken_on date, look_id null, caption, visibility)`.
+  A photo links to one look. "Use this photo's products as a look" creates a
+  custom look. "Link to an existing look" sets `look_id`.
+- `reviews(id, user_id, product_id, rating_half_stars 1–10, body null, visibility, …)`.
+  Unique per (user, product). This is separate from the private
+  `collection_items.rating`.
+- `review_votes(review_id, user_id, helpful boolean)`. Allowed only when the
+  review has a body, and not on your own review.
+- `comments(id, author_id, look_id | photo_id | usage_entry_id, body, created_at)`.
+  Exactly one target is set (a check constraint enforces this). A viewer can
+  see a comment if they can see its target.
+- `discussion_posts(id, product_id, author_id, body, created_at)` is a flat
+  talk page.
+- `friendships(requester_id, addressee_id, status enum('pending'|'accepted'), …)`.
+  Accepted friendships are treated as symmetric.
+- `blocks(blocker_id, blocked_id)`. A block removes any friendship and hides
+  each user's content from the other in every direction.
+- `reports(id, reporter_id, target_type, target_id, reason, created_at, resolved_at)`.
+  Reports are stored for now. Resolving them happens with the `users.is_admin`
+  flag through a minimal endpoint, and a proper tool comes later.
+
+## 5. Frontend
+
+### 5.1 Stack
+
+| Concern        | Choice |
+|----------------|--------|
+| Build          | Vite, TypeScript strict, pnpm |
+| Routing        | TanStack Router, file-based, typed search params |
+| Server state   | TanStack Query + TanStack DB (query collections) |
+| Persistence    | IndexedDB (TanStack Query persister, or DB persistence if available) |
+| Forms          | TanStack Form + zod schemas |
+| Tables/lists   | TanStack Table (collection and catalog lists, sorting and filtering) |
+| API client     | `openapi-typescript` → `schema.d.ts`, `openapi-fetch` client |
+| UI primitives  | Radix Primitives, wrapped in our own components |
+| Styling        | Tailwind v4, theme tokens in CSS (`@theme`) |
+| i18n           | Paraglide JS (en, fi) |
+| PWA            | vite-plugin-pwa (manifest, service worker, offline shell) |
+| Barcode        | native `BarcodeDetector`, with the zxing-wasm–based `barcode-detector` ponyfill as fallback |
+| Toasts         | Radix Toast, wrapped in a `notify()` helper |
+| Tests          | Vitest + Testing Library, Storybook (with the Vitest addon + a11y addon), Playwright |
+
+### 5.2 Data flow (local-first)
+
+```
+component ── useLiveQuery(collection) ──► TanStack DB collection ◄── persisted to IndexedDB
+    │                                            │
+    └── collection.insert/update/delete ─────────┤ optimistic, applied instantly
+                                                 ▼
+                                   onInsert/onUpdate/onDelete handler
+                                                 │ openapi-fetch
+                                                 ▼
+                                              backend
+                       success → reconcile with server response + success toast
+                       failure → automatic rollback + error toast (error code → message)
+```
+
+- **Collections**:
+  - The user's own data is fully synced: collection items, units, usage,
+    looks, photos, settings, friends.
+  - Catalog entries are cached on demand: products, variants and brands the
+    user has looked at or owns.
+  - The taxonomy (categories, types) is loaded once.
+- Components read **only** through live queries on collections, and write
+  **only** through collection mutations or a small number of explicit actions
+  (search, OBF import, image upload). Components never call `fetch` directly.
+- The cache in IndexedDB is restored on load. When the user logs out, it is
+  wiped.
+- **Version conflicts**: a `409 *.version_conflict` opens a dialog that shows
+  what changed and offers *Overwrite* or *Use theirs*. *Overwrite* re-sends
+  with `force: true`.
+
+### 5.3 Feedback rules
+
+- Every interaction gives visual feedback within one frame: pressed state,
+  optimistic change, or spinner only for things that can't be optimistic.
+- Every mutation ends in a toast or inline text:
+  - Success says what happened ("Added *Lip Tint* to your cabinet").
+  - Failure says what went wrong and what to do ("Couldn't save. You're
+    offline — we'll keep your change here, try again when you're connected").
+- Error messages come from translation keys, never from server text.
+
+### 5.4 Navigation (minimal depth)
+
+- A persistent **unified search bar** at the top. It searches products,
+  brands, ingredients, your cabinet, looks and people, with filter chips for
+  scope, category, type and ingredient include/exclude.
+  - Local results (own data) come from TanStack DB right away.
+  - Catalog results come from the server and are merged in when they arrive.
+- **Bottom navigation**: *Cabinet* · *Diary* (days, looks, photos, routines)
+  · **Add** (primary: scan / search / create) · *Friends* · *Me*.
+- **One product page** shows both the catalog info and your units, usage and
+  actions for it. There's no separate "collection item page".
+- Quick actions such as "Used today" or "Ran out" are available right from
+  list rows (swipe or button). After an action, an optional comment prompt
+  appears as a non-blocking toast action, not a modal.
+
+### 5.5 Components and design system
+
+- `components/ui/` holds reusable, accessible components built on Radix
+  Primitives: Button, IconButton, Input, TextArea, Select, Combobox,
+  TagInput, Dialog, Sheet, Popover, Tabs, Toast, Rating (half stars),
+  Avatar, Chip, EmptyState, ListRow, and so on.
+- Every component has:
+  - `Component.tsx`, with a doc comment covering its purpose, a11y notes and usage
+  - `Component.stories.tsx`, with all states, plus light and dark
+  - `Component.test.tsx`
+- Pages are composed from `ui` and `features/*` components and also get
+  stories, with mocked data.
+- **Style guide** (from `plan.md`):
+  - rounded 1px borders, generous type and padding, playful rather than corporate
+  - a strict 4px/8px spacing grid with a clear hierarchy
+  - no cards within cards: boxes are for priority, not decoration
+  - one obvious primary action per screen
+- **Colors**:
+  - The accent and gray scales are generated once with the Radix custom
+    palette tool from `plan.md` and stored as Tailwind tokens.
+  - Light mode: accent `#603D29`, background `#F9EDE6`.
+  - Dark mode: background `#181716`, with a **tan accent** in place of
+    `#603D29` (the exact value is chosen to meet WCAG AA, ~`#C8A07A`).
+  - The theme follows `prefers-color-scheme`. A user override (light, dark or
+    system) is stored in settings and in localStorage so it applies before the
+    first paint.
+
+### 5.6 i18n and localization
+
+- Paraglide messages live in `frontend/messages/en.json` and `fi.json`.
+  **Every key exists in both files**, and a CI script checks this.
+- No user-visible literal appears in components. ESLint `react/jsx-no-literals`
+  (with an allowlist for punctuation) enforces this, along with a check for
+  string literals passed to `aria-*` and `title` props.
+- Language comes from the user setting if there is one, then the browser
+  language, then English.
+- All dates, numbers, currencies and relative times are formatted through
+  `Intl` wrappers in `lib/i18n`. "Today" is computed in the browser's
+  timezone. The user's timezone is also stored in settings for server-side
+  needs.
+- User-generated content is never translated.
+
+## 6. Cross-cutting rules
+
+### 6.1 Ownership
+Every user-owned row has `user_id`. Every repo function for user data takes
+the `CurrentUser` and filters by owner, unless it explicitly goes through
+visibility (§6.2).
+
+### 6.2 Visibility
+- `visibility` is an enum `('public','friends','private')`. It is **nullable**
+  on entities, where `NULL` means "use my default", and profiles hold
+  `default_visibility`. Changing the default therefore changes every entry
+  that hasn't been overridden.
+- The effective visibility is `COALESCE(entity.visibility, owner.default_visibility)`.
+- A viewer can see an entity if:
+  - they are the owner, **or**
+  - effective = public, and there is no block in either direction, **or**
+  - effective = friends, the two are accepted friends, and there is no block.
+- Child entities can't be more visible than their parent. For example, a unit
+  in a private collection item is private. The rule is applied in the
+  visibility module, not ad hoc.
+- Reviews and comments are shown with the author's profile only if the
+  profile is visible to the viewer. Otherwise they show as "a Rudd user".
+- Visibility columns exist **from the first migration**, even before social
+  features ship. That way there is never a backfill, and the rules are tested
+  from the start.
+
+### 6.3 GDPR
+- **Export**: `GET /api/v1/account/export` returns a zip with JSON of all the
+  user's data and their original photos.
+- **Deletion**:
+  - Hard-deletes the user's own data: collection, usage, looks, photos (and S3
+    objects), comments, reviews, friendships and sessions.
+  - Wiki revisions are kept for catalog integrity, with `author_id` set to
+    NULL, so they show as "deleted user".
+  - The `users` row is anonymized and then removed.
+
+### 6.4 Dates and time zones
+- `used_on`, `look_date` and `taken_on` are local **dates** sent by the
+  client, computed with `Intl` in the user's current timezone.
+- Instants (`used_at`, `created_at`) are UTC.
+
+### 6.5 Search
+- In Postgres, `pg_trgm` GIN indexes cover names (products, brands,
+  ingredients and aliases), and `tsvector` covers descriptions.
+- `GET /api/v1/search?q=&scope=…&category=…&type=…&withIngredient=…&withoutIngredient=…`
+  returns grouped results.
+- The ingredient "without" filter uses `NOT EXISTS` over `variant_ingredients`.
+
+### 6.6 INCI parsing
+1. Split the pasted text on commas and semicolons at parenthesis depth 0.
+2. Trim, collapse whitespace and drop trailing periods.
+3. Strip common prefixes like "Ingredients:".
+4. Normalize to upper case for matching.
+5. Look up each entry in `ingredients` or `ingredient_aliases` (case- and
+   accent-insensitive). If there's no match, create a new ingredient.
+6. Keep the original order as `position`. Handle the "May contain / +/-"
+   section as a flag on its entries.
+
+The parser is a pure function with extensive unit tests.
+
+## 7. Testing strategy
+
+| Layer | Tooling | What |
+|-------|---------|------|
+| Backend unit | `cargo test` | Pure logic: INCI parser, stats math, visibility rules, expiry |
+| Backend integration | `#[sqlx::test]` (fresh DB per test) + router via `tower::ServiceExt::oneshot` | Each domain's endpoints and cross-domain flows (e.g. using a routine creates usages in the daily look; a block hides content). Happy paths plus meaningful failure logic, not every error branch |
+| Frontend unit/component | Vitest + Testing Library | Components, hooks, collection handlers (with a mocked API) |
+| Stories | Storybook + Vitest addon + a11y addon | Every component and page story renders, interaction tests where relevant, axe passes |
+| E2E | Playwright against the full stack (compose + backend + vite preview) | Key journeys: register → scan/import → add unit → use → run out; looks/routines; friends and visibility |
+
+There is no hard coverage threshold. Coverage is reported in CI.
+
+## 8. Seed data: product types
+
+The seed migration inserts the categories from §4.1 and these product types.
+Labels are translation keys `product_type_<key>`.
+
+- **Face**: primer, foundation, tinted-moisturizer, bb-cream, cc-cream, skin-tint, concealer, color-corrector, powder, setting-powder, pressed-powder, loose-powder, blush, bronzer, contour, highlighter, setting-spray, face-palette
+- **Eye**: eyeshadow, eyeshadow-palette, eyeliner, kohl, gel-liner, liquid-liner, mascara, lash-primer, eye-primer, false-lashes, lash-glue, lash-serum
+- **Brow**: brow-pencil, brow-gel, brow-pomade, brow-powder
+- **Lip**: lipstick, liquid-lipstick, lip-gloss, lip-oil, lip-tint, lip-liner, lip-balm, lip-mask, lip-scrub
+- **Skincare**: cleanser, oil-cleanser, micellar-water, makeup-remover, toner, essence, serum, ampoule, moisturizer, gel-cream, face-oil, eye-cream, sunscreen, exfoliant, face-mask, sheet-mask, spot-treatment, mist, retinoid
+- **Body / hair / scent**: body-lotion, body-oil, hand-cream, shampoo, conditioner, hair-mask, hair-oil, styling-product, perfume, body-mist
+- **Nails**: nail-polish, base-coat, top-coat, nail-care
+- **Accessory**: brush, sponge, eyelash-curler, sharpener, tweezers, mirror, bag
+- **Other**: other
+
+## 9. Deployment (Scaleway)
+
+| Piece | Service |
+|-------|---------|
+| Frontend | Object Storage bucket website, fronted by Edge Services (custom domain, TLS, cache). The SPA fallback serves `index.html` |
+| Backend | Serverless Container from Scaleway Container Registry. `min-scale` 0 at first (accepting cold starts), 1 later |
+| Database | Scaleway Serverless SQL Database (Postgres; `pg_trgm` and `citext` supported). Keep the sqlx pool small and tolerate cold-start reconnects |
+| Domains | `rudd.jssa.fi` (frontend), `api.rudd.jssa.fi` (API), `images.rudd.jssa.fi` (public catalog images via CDN) |
+| Images | Object Storage bucket, with public prefix `catalog/` and private prefix `user/` |
+| Email | Scaleway Transactional Email (SMTP) |
+| Secrets | Serverless Container secrets (DB URL, S3 keys, SMTP, session pepper) |
+
+- **Infrastructure as code**: every Scaleway resource is declared in `infra/`
+  with Terraform (HCL kept compatible with OpenTofu) and the Scaleway
+  provider. Nothing is created by hand in the console.
+  - State lives in a private, versioned Scaleway Object Storage bucket
+    through the S3 backend. That bucket is the only resource bootstrapped
+    manually. State can contain secrets, so it never lives in git.
+  - Credentials come from the environment (`SCW_*`). Locally they come from
+    the git-ignored `.env.prod`, and in CI from GitHub Actions secrets.
+  - `terraform plan` runs on PRs that touch `infra/`. `apply` is run
+    deliberately by the owner, or by a protected workflow.
+  - App secrets (DB password, SMTP, session pepper) are Terraform outputs or
+    variables, injected as Serverless Container secrets.
+- **Migrations** run as a separate step in the deploy workflow (`sqlx migrate run`)
+  before the new container revision goes live. They are always backwards
+  compatible with the previous release.
+- **Release flow**:
+  1. A merge to `main` runs CI.
+  2. Publishing a GitHub Release `vX.Y.Z` builds the container image and the
+     frontend bundle.
+  3. The workflow runs migrations, deploys the container, and syncs the
+     frontend to the bucket.
