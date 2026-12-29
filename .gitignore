@@ -1,0 +1,30 @@
+# Secrets: never commit real environment files. Commit `*.example` templates instead.
+.env
+.env.*
+!.env*.example
+
+# Terraform / OpenTofu: local state, plans and provider caches can contain secrets.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+terraform.tfvars
+
+# Rust
+target/
+
+# Node
+node_modules/
+dist/
+coverage/
+storybook-static/
+playwright-report/
+test-results/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
