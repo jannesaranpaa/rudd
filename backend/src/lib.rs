@@ -7,7 +7,8 @@
 //! the router that production runs, without binding a port.
 //!
 //! Layout (see `docs/architecture.md` §3):
-//! - [`core`]: configuration, telemetry, database pool, middleware, health probes.
+//! - [`core`]: configuration, telemetry, database pool, middleware, errors,
+//!   extractors, pagination, OpenAPI, health probes.
 //! - `domains`: one module per product domain (auth, products, collection…),
 //!   added by the feature issues.
 
@@ -15,6 +16,8 @@ use std::sync::Arc;
 
 use axum::{Router, http::StatusCode};
 use sqlx::PgPool;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_swagger_ui::SwaggerUi;
 
 pub mod core;
 
@@ -40,14 +43,30 @@ impl AppState {
     }
 }
 
-/// Builds the complete application: all routes plus the standard middleware
-/// stack.
+/// Every documented route of the application, with its OpenAPI metadata.
+///
+/// This is the single place where modules are mounted. Product domains are
+/// nested under `/api/v1` here as they arrive. Operational routes
+/// (health probes) live at the root.
+pub fn routes() -> OpenApiRouter<AppState> {
+    core::openapi::base_router().merge(core::health::router())
+}
+
+/// The OpenAPI spec of the whole API, built from [`routes`] without starting
+/// a server. Used by `rudd openapi` and by tests.
+pub fn api_spec() -> utoipa::openapi::OpenApi {
+    routes().split_for_parts().1
+}
+
+/// Builds the complete application: all routes, the API docs (spec at
+/// `/openapi.json`, Swagger UI at `/docs`), and the standard middleware stack.
 ///
 /// Unknown paths and unsupported methods answer with the standard error JSON
 /// (`route_not_found`, `method_not_allowed`), like every other error.
 pub fn app(state: AppState) -> Router {
-    let router = Router::new()
-        .merge(core::health::router())
+    let (router, spec) = routes().split_for_parts();
+    let router = router
+        .merge(SwaggerUi::new("/docs").url("/openapi.json", spec))
         .fallback(|| async { AppError::not_found("route_not_found") })
         .method_not_allowed_fallback(|| async {
             AppError::new(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")

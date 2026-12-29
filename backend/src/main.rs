@@ -1,11 +1,12 @@
 //! # Rudd API server
 //!
-//! The binary: read config, set up logging, build the pool, then run one of
-//! two commands:
+//! The binary. It runs one of these commands:
 //!
 //! - `rudd` (or `rudd serve`): serve the API until asked to stop.
 //! - `rudd migrate`: apply pending database migrations and exit. Deploys run
 //!   this before switching traffic to a new release (`docs/architecture.md` §9).
+//! - `rudd openapi`: print the OpenAPI spec as JSON and exit. `just openapi`
+//!   writes it to `api/openapi.json`.
 //!
 //! Everything with logic in it lives in the library (`lib.rs`), so it can be
 //! tested.
@@ -22,7 +23,15 @@ async fn main() -> anyhow::Result<()> {
     let migrate = match std::env::args().nth(1).as_deref() {
         None | Some("serve") => false,
         Some("migrate") => true,
-        Some(other) => bail!("unknown command {other:?}; expected `serve` or `migrate`"),
+        // Needs no configuration or database: the spec is built from the
+        // route definitions alone, so CI and `just openapi` can run it anywhere.
+        Some("openapi") => {
+            print!("{}", core::openapi::to_pretty_json(&rudd::api_spec()));
+            return Ok(());
+        }
+        Some(other) => {
+            bail!("unknown command {other:?}; expected `serve`, `migrate` or `openapi`")
+        }
     };
 
     let config = core::config::Config::from_env().context("invalid configuration")?;
