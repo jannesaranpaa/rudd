@@ -54,7 +54,7 @@ dev:
 # ── Quality ───────────────────────────────────────────────────────────────
 
 # Everything CI runs. Run this before saying work is done.
-check: fmt-check lint test
+check: fmt-check lint lint-workflows test
 
 # Format all code.
 fmt:
@@ -68,9 +68,28 @@ fmt-check:
 lint:
     cd {{ backend }} && cargo clippy --all-targets --locked -- -D warnings
 
+# Lint GitHub Actions workflows (same check as the `workflows` CI job).
+lint-workflows:
+    docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
 # Run all tests.
 test: test-backend
 
 # Run backend tests (needs `just up` once database tests exist).
 test-backend:
     cd {{ backend }} && cargo test --locked
+
+# Run backend tests with coverage: lcov in backend/target/coverage/, Markdown
+# summary on stdout. Needs `cargo install cargo-llvm-cov`. CI runs this in place
+# of `test-backend`. There is no threshold; coverage is reported, not enforced.
+coverage:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ backend }}
+    mkdir -p target/coverage
+    cargo llvm-cov --locked --lcov --output-path target/coverage/lcov.info >&2
+    echo "## Backend coverage"
+    echo
+    echo '```'
+    cargo llvm-cov report --summary-only
+    echo '```'
