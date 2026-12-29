@@ -13,12 +13,12 @@
 
 use std::sync::Arc;
 
-use axum::Router;
+use axum::{Router, http::StatusCode};
 use sqlx::PgPool;
 
 pub mod core;
 
-use crate::core::config::Config;
+use crate::core::{config::Config, error::AppError};
 
 /// State shared by every handler. It's cheap to clone: the pool is reference
 /// counted internally and the config sits behind an [`Arc`].
@@ -42,7 +42,15 @@ impl AppState {
 
 /// Builds the complete application: all routes plus the standard middleware
 /// stack.
+///
+/// Unknown paths and unsupported methods answer with the standard error JSON
+/// (`route_not_found`, `method_not_allowed`), like every other error.
 pub fn app(state: AppState) -> Router {
-    let router = Router::new().merge(core::health::router());
+    let router = Router::new()
+        .merge(core::health::router())
+        .fallback(|| async { AppError::not_found("route_not_found") })
+        .method_not_allowed_fallback(|| async {
+            AppError::new(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+        });
     core::http::with_middleware(router, &state.config).with_state(state)
 }
