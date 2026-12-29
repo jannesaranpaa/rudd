@@ -1,0 +1,226 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Rudd API",
+    "description": "HTTP API behind Rudd, a platform for managing your makeup collection.\n\n**Errors** all share one shape, `ErrorBody`: `{ code, status, details? }`. `code` is a stable identifier that the client translates as `error_<code>`. The API never returns user-facing text.\n\n**Lists** use keyset pagination: pass `limit` (1–100, default 25) and the previous page's `nextCursor` as `cursor`.\n\nCatalog data (brands, products, variants, ingredients) is available under the ODbL.",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    },
+    "version": "0.0.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness probe",
+        "description": "Answers as long as the process is serving HTTP. Never touches dependencies, so a failure means the container should be restarted.",
+        "operationId": "liveness",
+        "responses": {
+          "200": {
+            "description": "The process is alive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness probe",
+        "description": "Checks that the database answers within 2 seconds. A failure means the instance should get no traffic for now. Restarting won't help while, for example, a serverless database is waking up.",
+        "operationId": "readiness",
+        "responses": {
+          "200": {
+            "description": "Ready to serve traffic.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeStatus"
+                },
+                "example": {
+                  "status": "ok"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unreachable or too slow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeStatus"
+                },
+                "example": {
+                  "status": "unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorBody": {
+        "type": "object",
+        "description": "The JSON body of every error response.",
+        "required": [
+          "code",
+          "status"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable error code. The client translates it as\n`error_<code>`.",
+            "example": "products.not_found"
+          },
+          "details": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional structured information the client can act on. For\n`validation_failed` it is `{ \"fields\": [FieldError] }`."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "HTTP status code, repeated for self-contained logs.",
+            "example": 404,
+            "minimum": 0
+          }
+        },
+        "example": {
+          "code": "products.not_found",
+          "status": 404
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "description": "One invalid field in a validation error's `details.fields`.",
+        "required": [
+          "path",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "What's wrong, e.g. `length`, `range`, `email`, or a custom code.\nTranslated on the client as `validation_<code>`.",
+            "example": "length"
+          },
+          "params": {
+            "type": "object",
+            "description": "Parameters for the message, e.g. `{ \"max\": 200 }`."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path to the field in the request JSON, in camelCase, with array\nindexes: `variants[2].shadeName`."
+          }
+        }
+      },
+      "ProbeStatus": {
+        "type": "object",
+        "description": "Body of both probe responses.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "`\"ok\"` or `\"unavailable\"`.",
+            "example": "ok"
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is malformed. Codes: `invalid_json`, `invalid_body`, `invalid_path`, `invalid_query`, `invalid_cursor`, or a domain-specific code.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The request conflicts with the current state, e.g. a stale `expectedVersion`. `details` may carry the current state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Signed in, but not allowed to do this. Code is domain-specific.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "Internal": {
+        "description": "Something went wrong on the server. Code: `internal`. Safe to retry later.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The resource doesn't exist, or the caller may not see it. Codes: `not_found`, `route_not_found`, or a domain-specific code.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Not signed in, or the session expired. Code: `unauthorized`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "ValidationFailed": {
+        "description": "Some fields are invalid. Code: `validation_failed`, with `details.fields: FieldError[]`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Operational probes for the platform and for monitoring."
+    }
+  ]
+}

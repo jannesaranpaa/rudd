@@ -56,6 +56,26 @@ dev: migrate
 migrate:
     cd {{ backend }} && cargo run --quiet -- migrate
 
+# Regenerate the committed OpenAPI spec (api/openapi.json) from the code.
+# Run after changing any route or DTO. The frontend API types are generated
+# from this file (added in #9).
+openapi:
+    mkdir -p api
+    cd {{ backend }} && cargo run --quiet -- openapi > ../api/openapi.json
+    @echo "wrote api/openapi.json"
+
+# Fail if api/openapi.json is out of date with the code (CI runs this).
+openapi-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fresh="$(mktemp)"
+    trap 'rm -f "$fresh"' EXIT
+    (cd {{ backend }} && cargo run --quiet -- openapi) > "$fresh"
+    if ! diff -u api/openapi.json "$fresh"; then
+        echo "api/openapi.json is out of date: run \`just openapi\` and commit the result" >&2
+        exit 1
+    fi
+
 # Create a new empty migration, e.g. `just new-migration create_products`.
 new-migration name:
     #!/usr/bin/env bash
@@ -67,7 +87,7 @@ new-migration name:
 # ── Quality ───────────────────────────────────────────────────────────────
 
 # Everything CI runs. Run this before saying work is done.
-check: fmt-check lint lint-workflows test
+check: fmt-check lint lint-workflows openapi-check test
 
 # Format all code.
 fmt:
