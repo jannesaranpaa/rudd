@@ -587,6 +587,18 @@ Labels are translation keys `product_type_<key>`.
 | Email | Scaleway Transactional Email (SMTP) |
 | Secrets | Serverless Container secrets (DB URL, S3 keys, SMTP, session pepper) |
 
+- **Infrastructure as code**: every Scaleway resource is declared in `infra/`
+  with Terraform (HCL kept compatible with OpenTofu) and the Scaleway
+  provider. Nothing is created by hand in the console.
+  - State lives in a private, versioned Scaleway Object Storage bucket
+    through the S3 backend. That bucket is the only resource bootstrapped
+    manually. State can contain secrets, so it never lives in git.
+  - Credentials come from the environment (`SCW_*`). Locally they come from
+    the git-ignored `.env.prod`, and in CI from GitHub Actions secrets.
+  - `terraform plan` runs on PRs that touch `infra/`. `apply` is run
+    deliberately by the owner, or by a protected workflow.
+  - App secrets (DB password, SMTP, session pepper) are Terraform outputs or
+    variables, injected as Serverless Container secrets.
 - **Migrations** run as a separate step in the deploy workflow (`sqlx migrate run`)
   before the new container revision goes live. They are always backwards
   compatible with the previous release.

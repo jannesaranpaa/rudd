@@ -73,10 +73,10 @@ later feature is "just add a domain".
     primary Add action, and route placeholders.
 
 **Deployment**
-17. Scaleway infrastructure: buckets (site and images), Edge Services,
-    container registry, serverless container, database, TEM. Documented in
-    `docs/deployment.md` (and as Terraform/OpenTofu if wanted; see open
-    questions).
+17. Scaleway infrastructure as Terraform in `infra/` (remote state in a
+    versioned Object Storage bucket): buckets (site and images), Edge
+    Services, container registry, serverless container, database, TEM.
+    Documented in `docs/deployment.md`.
 18. Release workflow: on GitHub Release `vX.Y.Z`, build the image, run
     migrations, deploy the container, sync the frontend.
 
@@ -210,6 +210,9 @@ log uses.
   supported.
 - **Catalog licence**: catalog data is published under ODbL, which keeps us
   compatible with importing from Open Beauty Facts. The code is AGPL-3.0.
+- **Infrastructure**: Terraform in `infra/`, with remote state in Scaleway
+  Object Storage. Scaleway credentials live in the git-ignored `.env.prod`
+  (the template is `.env.prod.example`).
 
 ## Open questions
 
@@ -221,12 +224,10 @@ or change them when convenient.
    editing shared data needs a verified email.)*
 2. **Anonymous statistics**: may a private user's finished units count toward
    anonymous product averages (shown only with n ≥ 5)? *(Default: yes.)*
-3. **Infrastructure as code**: OpenTofu for the Scaleway resources, or a
-   documented manual setup? *(Default: OpenTofu in `infra/`.)*
-4. **Dev S3**: is MinIO acceptable for local development (licensing changes
+3. **Dev S3**: is MinIO acceptable for local development (licensing changes
    upstream), or should we use an alternative such as Garage? *(Default:
    MinIO.)*
-5. **Feed**: do we want a friends activity feed in v0.3, or only profile
+4. **Feed**: do we want a friends activity feed in v0.3, or only profile
    pages?
-6. **Account deletion and wiki edits**: keep revisions anonymized as "deleted
+5. **Account deletion and wiki edits**: keep revisions anonymized as "deleted
    user"? *(Default: yes.)*

@@ -19,6 +19,13 @@ their units, usage, looks and routines, and share them with friends.
   `src/components/ui/`, domain code in `src/features/<domain>/`, routes in
   `src/routes/`.
 - `api/openapi.json`: the generated API spec. **Never edit it by hand.**
+- `infra/`: Terraform for all Scaleway resources. Never create resources by
+  hand.
+- **Secrets**: `.env.prod` holds the Scaleway credentials. You may read it to
+  manage production, but it is git-ignored and **must never be committed,
+  pushed, printed or pasted anywhere**. Load it with
+  `set -a; . ./.env.prod; set +a` in the same command that needs it. Add new
+  variables to `.env.prod.example` without their values.
 - `backend/migrations/`: sqlx migrations. They are forward-only. Never edit a
   migration that has been merged.
 
