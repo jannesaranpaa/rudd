@@ -17,7 +17,8 @@ Rudd is the goodreads for your makeup
 | [Node.js](https://nodejs.org) | 24 (see `.nvmrc`) | |
 | [pnpm](https://pnpm.io) | 10 | `corepack enable` picks the version from `frontend/package.json` |
 | [just](https://github.com/casey/just) | ≥ 1.40 | `cargo install just` or your package manager |
-| Docker with Compose | v2+ | Runs the dev services |
+| Docker with Compose | v2+ | Runs the dev services and the workflow linter |
+| [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) | optional | Only for `just coverage` (CI always runs it) |
 
 ### First run
 
