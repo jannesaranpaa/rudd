@@ -48,8 +48,21 @@ psql:
 # ── Development ───────────────────────────────────────────────────────────
 
 # Run the app in development mode (backend for now; frontend joins in #8).
-dev:
-    cd {{ backend }} && cargo run
+# Applies pending migrations first, so the schema always matches the code.
+dev: migrate
+    cd {{ backend }} && cargo run -- serve
+
+# Apply pending database migrations to the dev database.
+migrate:
+    cd {{ backend }} && cargo run --quiet -- migrate
+
+# Create a new empty migration, e.g. `just new-migration create_products`.
+new-migration name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    file="{{ backend }}/migrations/$(date -u +%Y%m%d%H%M%S)_{{ name }}.sql"
+    printf -- '-- %s\n' "{{ name }}" > "$file"
+    echo "created $file"
 
 # ── Quality ───────────────────────────────────────────────────────────────
 

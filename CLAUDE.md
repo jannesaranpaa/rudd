@@ -36,7 +36,9 @@ commands you'll use most:
 
 ```
 just up            # start dev services (postgres, S3, mailpit)
-just dev           # backend + frontend in watch mode
+just dev           # apply migrations, then run the app
+just migrate       # apply pending migrations to the dev database
+just new-migration <name>  # create backend/migrations/<timestamp>_<name>.sql
 just check         # everything CI runs: fmt, clippy, lint, typecheck, tests
 just test-backend  # cargo test (needs `just up`)
 just test-frontend # vitest + storybook tests
@@ -57,16 +59,26 @@ Run `just check` before you say work is done.
 - Every route has a `#[utoipa::path]` with a summary, a description, all
   response codes and a tag. After changing the API, run `just openapi` and
   commit the result.
-- Errors are `AppError` with a stable `code` such as
+- Errors are `AppError` (`core::error`) with a stable `code` such as
   `products.version_conflict`. **The backend never returns user-facing
-  text.**
+  text.** Return `AppResult<T>` and use `?`. `sqlx::Error::RowNotFound`
+  becomes a 404 automatically, so map any other expected database error
+  explicitly.
+- Use the extractors from `core::extract` (`Json`, `ValidatedJson`, `Path`,
+  `Query`), **not** axum's. Their rejections are standard error JSON, and
+  `ValidatedJson` runs the `validator` rules on the body.
+- List endpoints use keyset pagination (`core::pagination`): `PageParams` in,
+  `Page<T>` out, with `(created_at, id)`-style keys. Never use `OFFSET`.
+- Integration tests use `#[sqlx::test(migrator = "rudd::core::db::MIGRATOR")]`
+  and `TestApp` from `backend/tests/common/`.
 - Public and owner DTOs are separate types. Prices and other private fields
   only ever appear in owner DTOs.
 - Handlers learn who's calling only through `CurrentUser` / `MaybeUser`.
   Anything read by non-owners goes through `core::visibility`.
 - Wiki entities (brands, products) are written through their service, which
   bumps `version` and writes a revision in the same transaction.
-- IDs are UUIDv7. Instants are `timestamptz`. User calendar days are `date`
+- IDs are UUIDv7 from `core::id::new_id()`, generated in Rust rather than
+  by the database. Instants are `timestamptz`. User calendar days are `date`
   values supplied by the client.
 
 ## Frontend rules

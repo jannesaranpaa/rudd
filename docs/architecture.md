@@ -599,7 +599,7 @@ Labels are translation keys `product_type_<key>`.
     deliberately by the owner, or by a protected workflow.
   - App secrets (DB password, SMTP, session pepper) are Terraform outputs or
     variables, injected as Serverless Container secrets.
-- **Migrations** run as a separate step in the deploy workflow (`sqlx migrate run`)
+- **Migrations** are embedded in the binary and run as a separate step in the deploy workflow (`rudd migrate`)
   before the new container revision goes live. They are always backwards
   compatible with the previous release.
 - **Release flow**:

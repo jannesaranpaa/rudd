@@ -16,7 +16,8 @@
 //!    layers that can produce error responses, so those get CORS headers too
 //!    and the browser can read them.
 //! 5. **Compression**: gzip/brotli for clients that ask for it.
-//! 6. **Catch panic**: a panicking handler becomes a `500` instead of a dropped
+//! 6. **Catch panic**: a panicking handler becomes the standard `500 internal`
+//!    error JSON instead of a dropped
 //!    connection.
 //! 7. **Timeout**: a request that runs longer than the configured limit gets
 //!    `408`.
@@ -24,6 +25,7 @@
 use axum::{
     Router,
     http::{HeaderName, Method, Request, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use tower_http::{
     ServiceBuilderExt,
@@ -36,7 +38,7 @@ use tower_http::{
 };
 use tracing::Level;
 
-use crate::core::config::Config;
+use crate::core::{config::Config, error::AppError};
 
 /// The header carrying the request id in both directions.
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -71,13 +73,24 @@ where
         .propagate_x_request_id()
         .layer(cors(config))
         .layer(CompressionLayer::new())
-        .layer(CatchPanicLayer::new())
+        .layer(CatchPanicLayer::custom(panic_response))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             config.request_timeout,
         ));
 
     router.layer(stack)
+}
+
+/// Turns a handler panic into the standard `500 internal` error JSON. The
+/// panic message is logged (through [`AppError::internal`]) and never sent.
+fn panic_response(payload: Box<dyn std::any::Any + Send + 'static>) -> Response {
+    let message = payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-string panic payload".to_owned());
+    AppError::internal(anyhow::anyhow!("handler panicked: {message}")).into_response()
 }
 
 /// CORS for exactly one origin, the frontend, with credentials (cookies)

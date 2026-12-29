@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 
 use crate::core::config::Config;
 
@@ -34,4 +34,25 @@ pub fn pool(config: &Config) -> Result<PgPool, sqlx::Error> {
         .max_connections(config.db_max_connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .connect_lazy(&config.database_url)
+}
+
+/// The schema migrations in `backend/migrations/`, embedded into the binary
+/// at compile time.
+///
+/// Embedding means the release image carries its own migrations: the deploy
+/// runs `rudd migrate` with the same binary it's about to serve, so code and
+/// schema can't drift apart, and no separate `sqlx-cli` is needed in
+/// production. `#[sqlx::test]` uses the same set to build every test
+/// database.
+pub static MIGRATOR: Migrator = sqlx::migrate!();
+
+/// Applies all pending migrations. Already-applied ones are skipped, so it's
+/// safe to run on every deploy.
+///
+/// # Errors
+///
+/// Fails if the database is unreachable, a migration fails, or an applied
+/// migration was edited after the fact (its checksum no longer matches).
+pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
+    MIGRATOR.run(pool).await
 }
