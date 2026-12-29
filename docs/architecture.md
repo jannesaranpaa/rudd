@@ -50,7 +50,7 @@ disagree, fix one of them in the same PR.
 ├── plan.md                 Product vision
 ├── docs/                   Architecture, development plan, ADRs
 ├── justfile                Task runner: every dev command goes through `just`
-├── compose.yaml            Dev services: postgres, S3 (MinIO), mailpit
+├── compose.yaml            Dev services: postgres, S3 (RustFS), mailpit
 ├── api/openapi.json        Generated OpenAPI spec (committed, checked in CI)
 ├── backend/                Cargo workspace
 │   ├── Cargo.toml

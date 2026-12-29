@@ -25,7 +25,7 @@ later feature is "just add a domain".
 
 **Repo and tooling**
 1. Monorepo scaffold: `backend/` Cargo workspace, `frontend/` pnpm project,
-   `justfile`, `compose.yaml` (postgres, MinIO, mailpit), `.editorconfig`,
+   `justfile`, `compose.yaml` (postgres, RustFS, mailpit), `.editorconfig`,
    `rust-toolchain.toml`, `.nvmrc`, README dev setup.
 2. CI workflow: rustfmt, clippy `-D warnings`, `cargo test` against a postgres
    service; eslint, prettier, `tsc`, vitest, storybook tests, playwright; the
@@ -42,7 +42,7 @@ later feature is "just add a domain".
    fixtures).
 6. OpenAPI: utoipa-axum router composition, Swagger UI at `/docs`,
    `just openapi` export to `api/openapi.json`.
-7. Storage service: S3 client (MinIO in dev, Scaleway in prod) and the image
+7. Storage service: S3 client (RustFS in dev, Scaleway in prod) and the image
    processing pipeline (orientation, resize, metadata stripping) with tests.
 
 **Frontend skeleton**
@@ -213,6 +213,8 @@ log uses.
 - **Infrastructure**: Terraform in `infra/`, with remote state in Scaleway
   Object Storage. Scaleway credentials live in the git-ignored `.env.prod`
   (the template is `.env.prod.example`).
+- **Dev S3**: RustFS in `compose.yaml`. Upstream MinIO no longer publishes
+  container images.
 
 ## Open questions
 
@@ -224,10 +226,7 @@ or change them when convenient.
    editing shared data needs a verified email.)*
 2. **Anonymous statistics**: may a private user's finished units count toward
    anonymous product averages (shown only with n ≥ 5)? *(Default: yes.)*
-3. **Dev S3**: is MinIO acceptable for local development (licensing changes
-   upstream), or should we use an alternative such as Garage? *(Default:
-   MinIO.)*
-4. **Feed**: do we want a friends activity feed in v0.3, or only profile
+3. **Feed**: do we want a friends activity feed in v0.3, or only profile
    pages?
-5. **Account deletion and wiki edits**: keep revisions anonymized as "deleted
+4. **Account deletion and wiki edits**: keep revisions anonymized as "deleted
    user"? *(Default: yes.)*
