@@ -1,0 +1,100 @@
+//! # HTTP middleware
+//!
+//! The tower middleware stack wrapped around every route. The order matters.
+//! Requests pass through the layers top to bottom, and responses pass back
+//! bottom to top:
+//!
+//! 1. **Request id**: reuse an incoming `x-request-id`, or generate a UUID. It
+//!    comes first so that everything below, including the trace span, can
+//!    see it.
+//! 2. **Trace**: one span per request (method, path, request id), with
+//!    latency and status logged on the response.
+//! 3. **Propagate request id**: copy the id onto the response, so a user
+//!    reporting an error can quote it and we can find the matching log lines.
+//! 4. **CORS**: only the configured frontend origin, with credentials, because
+//!    sessions are cookies (`docs/architecture.md` §3.6). It sits above the
+//!    layers that can produce error responses, so those get CORS headers too
+//!    and the browser can read them.
+//! 5. **Compression**: gzip/brotli for clients that ask for it.
+//! 6. **Catch panic**: a panicking handler becomes a `500` instead of a dropped
+//!    connection.
+//! 7. **Timeout**: a request that runs longer than the configured limit gets
+//!    `408`.
+
+use axum::{
+    Router,
+    http::{HeaderName, Method, Request, StatusCode, header},
+};
+use tower_http::{
+    ServiceBuilderExt,
+    catch_panic::CatchPanicLayer,
+    compression::CompressionLayer,
+    cors::CorsLayer,
+    request_id::MakeRequestUuid,
+    timeout::TimeoutLayer,
+    trace::{DefaultOnResponse, TraceLayer},
+};
+use tracing::Level;
+
+use crate::core::config::Config;
+
+/// The header carrying the request id in both directions.
+pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+
+/// How long browsers may cache a CORS preflight response, in seconds.
+const CORS_MAX_AGE_SECS: u64 = 60 * 60;
+
+/// Wraps `router` in the standard middleware stack described in the module docs.
+pub fn with_middleware<S>(router: Router<S>, config: &Config) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    let stack = tower::ServiceBuilder::new()
+        .set_x_request_id(MakeRequestUuid)
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|req: &Request<_>| {
+                    let request_id = req
+                        .headers()
+                        .get(&REQUEST_ID_HEADER)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("-");
+                    tracing::info_span!(
+                        "request",
+                        method = %req.method(),
+                        path = %req.uri().path(),
+                        request_id,
+                    )
+                })
+                .on_response(DefaultOnResponse::new().level(Level::INFO)),
+        )
+        .propagate_x_request_id()
+        .layer(cors(config))
+        .layer(CompressionLayer::new())
+        .layer(CatchPanicLayer::new())
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            config.request_timeout,
+        ));
+
+    router.layer(stack)
+}
+
+/// CORS for exactly one origin, the frontend, with credentials (cookies)
+/// allowed. Wildcards are not an option once credentials are involved, and
+/// we wouldn't want them anyway.
+fn cors(config: &Config) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(config.frontend_origin.clone())
+        .allow_credentials(true)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([header::CONTENT_TYPE, header::ACCEPT, REQUEST_ID_HEADER])
+        .expose_headers([REQUEST_ID_HEADER])
+        .max_age(std::time::Duration::from_secs(CORS_MAX_AGE_SECS))
+}
