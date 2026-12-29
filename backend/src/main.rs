@@ -1,20 +1,45 @@
 //! # Rudd API server
 //!
-//! The binary: read config, set up logging, build the pool and the app, then
-//! serve until asked to stop. Everything with logic in it lives in the
-//! library (`lib.rs`), so it can be tested.
+//! The binary: read config, set up logging, build the pool, then run one of
+//! two commands:
+//!
+//! - `rudd` (or `rudd serve`): serve the API until asked to stop.
+//! - `rudd migrate`: apply pending database migrations and exit. Deploys run
+//!   this before switching traffic to a new release (`docs/architecture.md` §9).
+//!
+//! Everything with logic in it lives in the library (`lib.rs`), so it can be
+//! tested.
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use rudd::{AppState, app, core};
+use sqlx::PgPool;
 use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Check the command before anything else, so a typo is reported as a
+    // typo and not as missing configuration.
+    let migrate = match std::env::args().nth(1).as_deref() {
+        None | Some("serve") => false,
+        Some("migrate") => true,
+        Some(other) => bail!("unknown command {other:?}; expected `serve` or `migrate`"),
+    };
+
     let config = core::config::Config::from_env().context("invalid configuration")?;
     core::telemetry::init(config.log_format);
-    tracing::info!(?config, "starting rudd");
-
     let db = core::db::pool(&config).context("invalid DATABASE_URL")?;
+
+    if migrate {
+        core::db::migrate(&db).await.context("migrations failed")?;
+        tracing::info!("migrations are up to date");
+        return Ok(());
+    }
+    serve(config, db).await
+}
+
+/// Serves the API until a shutdown signal arrives.
+async fn serve(config: core::config::Config, db: PgPool) -> anyhow::Result<()> {
+    tracing::info!(?config, "starting rudd");
     let listener = TcpListener::bind(config.bind_addr)
         .await
         .with_context(|| format!("failed to bind {}", config.bind_addr))?;
