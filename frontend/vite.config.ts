@@ -5,15 +5,30 @@
  * because it generates `src/routeTree.gen.ts` from the files in
  * `src/routes/` and code-splits each route into its own chunk, so a screen's
  * code only loads when the user goes there.
+ *
+ * Paraglide compiles `messages/{en,fi}.json` into typed message functions in
+ * `src/paraglide/` (generated, gitignored). The locale is picked in this
+ * order: the user's saved choice (localStorage, written by `setLocale`),
+ * then the browser's preferred languages, then English.
  */
 import { fileURLToPath } from "node:url";
 
+import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react()],
+  plugins: [
+    paraglideVitePlugin({
+      project: "./project.inlang",
+      outdir: "./src/paraglide",
+      strategy: ["localStorage", "preferredLanguage", "baseLocale"],
+      emitTsDeclarations: true,
+    }),
+    tanstackRouter({ target: "react", autoCodeSplitting: true }),
+    react(),
+  ],
   resolve: {
     // `~/lib/api` instead of `../../../lib/api`.
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },

@@ -510,19 +510,35 @@ component ── useLiveQuery(collection) ──► TanStack DB collection ◄�
 
 ### 5.6 i18n and localization
 
-- Paraglide messages live in `frontend/messages/en.json` and `fi.json`.
-  **Every key exists in both files**, and a CI script checks this.
+- Paraglide 3 messages live in `frontend/messages/en.json` and `fi.json`.
+  **Every key exists in both files**. `pnpm i18n:check`
+  (`frontend/scripts/check-messages.ts`, run in CI) also fails on empty
+  messages, keys that aren't snake_case, and `{placeholders}` that differ
+  between the languages.
+- Messages compile into typed functions in `src/paraglide/`. That output is
+  generated and gitignored, and it's produced by the Vite plugin and by
+  `pnpm install` (`prepare`). The inlang message-format plugin is loaded
+  from `node_modules` (pinned in the lockfile), not from a CDN.
 - No user-visible literal appears in components. `frontend/eslint.i18n.js`
   enforces this with `no-restricted-syntax` rules. It flags JSX text, string
   children, and literals in text attributes (`alt`, `aria-label`, `title`,
   `placeholder`, `label`…), allows punctuation and `alt=""`, and has its own
   tests.
-- Language comes from the user setting if there is one, then the browser
-  language, then English.
+- Language comes from the user's saved choice (localStorage, written by
+  `changeLocale`), then the browser's preferred languages, then English.
+  Changing the language reloads the page, which is instant thanks to the
+  persisted cache. `<html lang>` always follows the locale, for screen
+  readers.
+- API errors become messages through `translateError`. It tries
+  `error_<code>`, then `error_status_<status>`, then `error_unknown`, and
+  adds a "Reference: <request id>" line for server errors. Field errors use
+  `validation_<code>`, falling back to `validation_invalid`.
 - All dates, numbers, currencies and relative times are formatted through
-  `Intl` wrappers in `lib/i18n`. "Today" is computed in the browser's
-  timezone. The user's timezone is also stored in settings for server-side
-  needs.
+  `Intl` wrappers in `lib/i18n/format.ts`.
+  - Calendar days (`YYYY-MM-DD`) are computed and parsed in the device's
+    local time (`todayIso`, `parseIsoDate`), never as UTC midnight.
+  - Money is integer minor units (`formatMoney(1250, "EUR")`).
+  - The user's time zone is also stored in settings for server-side needs.
 - User-generated content is never translated.
 
 ## 6. Cross-cutting rules

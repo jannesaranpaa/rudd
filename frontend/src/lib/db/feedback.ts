@@ -14,18 +14,20 @@
  *   traced. The optimistic change has already been rolled back by TanStack DB.
  *
  * Messages are already translated. Errors are translated by the function
- * registered with {@link setErrorTranslator}. The i18n layer (#11) installs
- * one at startup that looks up `errorMessageKeys(error)` in the messages.
- * Until then the raw error code is shown, which only matters in tests.
+ * registered with {@link setErrorTranslator}: `initI18n()` installs
+ * `translateError` from `lib/i18n` at startup. The default, used only by
+ * tests that don't install one, shows the first translation key.
  */
 import { ApiError, errorMessageKeys } from "../api/errors";
 import { notify } from "../notify/notify";
 import { conflicts, isVersionConflict, type VersionConflict } from "./conflicts";
 
-/** Turns an error into a translated, user-facing message. */
-export type ErrorTranslator = (error: ApiError) => string;
+/** Turns an error into a translated message, plus an optional second line. */
+export type ErrorTranslator = (error: ApiError) => { message: string; description?: string };
 
-let translateError: ErrorTranslator = (error) => errorMessageKeys(error)[0] ?? error.code;
+let translateError: ErrorTranslator = (error) => ({
+  message: errorMessageKeys(error)[0] ?? error.code,
+});
 
 /** Installs the error translator. Called once at startup by the i18n layer. */
 export function setErrorTranslator(translator: ErrorTranslator): void {
@@ -80,9 +82,8 @@ export function reportError(cause: unknown, onConflict?: FeedbackOptions["onConf
     conflicts.open({ error, ...onConflict });
     return;
   }
-  notify.error(translateError(error), {
-    ...(error.requestId !== undefined && { description: error.requestId }),
-  });
+  const { message, description } = translateError(error);
+  notify.error(message, { ...(description !== undefined && { description }) });
 }
 
 function unexpected(cause: unknown): ApiError {

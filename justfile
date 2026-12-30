@@ -150,9 +150,10 @@ lint: lint-backend lint-frontend
 lint-backend:
     cd {{ backend }} && cargo clippy --all-targets --locked -- -D warnings
 
-# ESLint (incl. a11y and no-hardcoded-text rules) and the TypeScript check.
+# Message parity (en/fi), ESLint (incl. a11y and no-hardcoded-text rules),
+# and the TypeScript check.
 lint-frontend:
-    cd {{ frontend }} && pnpm -s lint && pnpm -s typecheck
+    cd {{ frontend }} && pnpm -s i18n:check && pnpm -s lint && pnpm -s typecheck
 
 # Lint GitHub Actions workflows (same check as the `workflows` CI job).
 lint-workflows:

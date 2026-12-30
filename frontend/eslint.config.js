@@ -20,7 +20,13 @@ import tseslint from "typescript-eslint";
 import { i18nRestrictions } from "./eslint.i18n.js";
 
 export default defineConfig(
-  globalIgnores(["dist", "coverage", "src/routeTree.gen.ts", "src/lib/api/schema.d.ts"]),
+  globalIgnores([
+    "dist",
+    "coverage",
+    "src/routeTree.gen.ts",
+    "src/lib/api/schema.d.ts",
+    "src/paraglide",
+  ]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
