@@ -55,7 +55,8 @@ variable "api_custom_domain_enabled" {
     (docs/deployment.md).
   EOT
   type        = bool
-  default     = false
+  # Attached on 2026-12-30, after v0.1.0 created the container.
+  default = true
 }
 
 variable "edge_plan" {
