@@ -654,10 +654,10 @@ Labels are translation keys `product_type_<key>`.
 | Frontend | Object Storage bucket website, fronted by Edge Services (custom domain, TLS, cache). The SPA fallback serves `index.html` |
 | Backend | Serverless Container from Scaleway Container Registry. `min-scale` 0 at first (accepting cold starts), 1 later |
 | Database | Scaleway Serverless SQL Database (Postgres; `pg_trgm` and `citext` supported). Keep the sqlx pool small and tolerate cold-start reconnects |
-| Domains | `rudd.jssa.fi` (frontend), `api.rudd.jssa.fi` (API), `images.rudd.jssa.fi` (public catalog images via CDN) |
+| Domains | `rudd.jssa.fi` (frontend), `api.rudd.jssa.fi` (API), `images.rudd.jssa.fi` (public catalog images via CDN). DNS for `jssa.fi` is at Cloudflare, so records are added by hand from `terraform output dns_records` |
 | Images | Object Storage bucket, with public prefix `catalog/` and private prefix `user/` |
-| Email | Scaleway Transactional Email (SMTP) |
-| Secrets | Serverless Container secrets (DB URL, S3 keys, SMTP, session pepper) |
+| Email | Scaleway Transactional Email (SMTP), sending from `mail.rudd.jssa.fi` (the app's own name is a CNAME, which can't also carry SPF/DKIM) |
+| Secrets | Serverless Container secrets (DB URL, S3 keys, SMTP, session pepper). The API uses its own least-privilege IAM application (`rudd-api`), and releases use `rudd-ci` |
 
 - **Infrastructure as code**: every Scaleway resource is declared in `infra/`
   with Terraform (HCL kept compatible with OpenTofu) and the Scaleway

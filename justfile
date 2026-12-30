@@ -207,3 +207,39 @@ coverage:
     echo '```'
     cargo llvm-cov report --summary-only
     echo '```'
+
+# ── Infrastructure (Terraform, docs/deployment.md) ────────────────────────
+
+# Run Terraform on the production stack with credentials from the
+# git-ignored .env.prod, e.g. `just infra plan`, `just infra apply`,
+# `just infra output dns_records`.
+infra *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    set -a; . ./.env.prod; set +a
+    # The state backend speaks S3, and the bucket policies need the operator's key.
+    export AWS_ACCESS_KEY_ID="$SCW_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$SCW_SECRET_KEY"
+    export TF_VAR_operator_access_key="$SCW_ACCESS_KEY"
+    terraform -chdir=infra/main {{ args }}
+
+# Run Terraform on the bootstrap stack (the state bucket). Needed once.
+infra-bootstrap *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    set -a; . ./.env.prod; set +a
+    terraform -chdir=infra/bootstrap {{ args }}
+
+# Format and validate the Terraform code without credentials (CI runs this).
+infra-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # A separate data dir, so a real `just infra init` (S3 backend,
+    # credentials) on this machine doesn't get in the way of this
+    # credential-free check.
+    export TF_DATA_DIR=.terraform-check
+    terraform -chdir=infra fmt -check -recursive
+    terraform -chdir=infra/bootstrap init -backend=false -input=false >/dev/null
+    terraform -chdir=infra/bootstrap validate
+    terraform -chdir=infra/main init -backend=false -input=false >/dev/null
+    terraform -chdir=infra/main validate
+

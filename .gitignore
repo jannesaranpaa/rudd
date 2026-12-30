@@ -5,12 +5,14 @@
 
 # Terraform / OpenTofu: local state, plans and provider caches can contain secrets.
 .terraform/
+.terraform-check/
 *.tfstate
 *.tfstate.*
 *.tfplan
 crash.log
 *.auto.tfvars
 terraform.tfvars
+*_override.tf
 
 # Rust
 target/
