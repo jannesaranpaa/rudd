@@ -44,12 +44,18 @@ function units(api: {
   });
 }
 
+/** Shows the code and passes the request id through, so tests can see both. */
+const testTranslator = (e: ApiError) => ({
+  message: `translated:${e.code}`,
+  ...(e.requestId !== undefined && { description: e.requestId }),
+});
+
 const names = (c: { toArray: readonly Unit[] }) => c.toArray.map((u) => u.name).sort();
 
 afterEach(() => {
   notify.clear();
   conflicts.dismiss();
-  setErrorTranslator((e) => `translated:${e.code}`);
+  setErrorTranslator(testTranslator);
 });
 
 describe("optimistic writes", () => {
@@ -70,7 +76,7 @@ describe("optimistic writes", () => {
   });
 
   test("a failed insert is rolled back and reported with its request id", async () => {
-    setErrorTranslator((e) => `translated:${e.code}`);
+    setErrorTranslator(testTranslator);
     const collection = units({
       create: () => Promise.reject(new ApiError("units.limit_reached", 422, undefined, "req-9")),
     });
@@ -153,7 +159,7 @@ describe("version conflicts", () => {
 describe("unexpected failures", () => {
   test("are reported with the generic message", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    setErrorTranslator((e) => `translated:${e.code}`);
+    setErrorTranslator(testTranslator);
     reportError(new Error("bug"));
     expect(getNotifications()[0]?.message).toBe("translated:unknown");
     expect(log).toHaveBeenCalled();
