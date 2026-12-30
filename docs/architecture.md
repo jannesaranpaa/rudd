@@ -392,7 +392,7 @@ constants in config.
 
 | Concern        | Choice |
 |----------------|--------|
-| Build          | Vite, TypeScript strict, pnpm |
+| Build          | Vite, TypeScript 6 (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), pnpm |
 | Routing        | TanStack Router, file-based, typed search params |
 | Server state   | TanStack Query + TanStack DB (query collections) |
 | Persistence    | IndexedDB (TanStack Query persister, or DB persistence if available) |
@@ -405,6 +405,7 @@ constants in config.
 | PWA            | vite-plugin-pwa (manifest, service worker, offline shell) |
 | Barcode        | native `BarcodeDetector`, with the zxing-wasm–based `barcode-detector` ponyfill as fallback |
 | Toasts         | Radix Toast, wrapped in a `notify()` helper |
+| Lint           | ESLint 10: typescript-eslint (strict, type-checked), @eslint-react, react-hooks, jsx-a11y-x (strict), plus our i18n rules. Prettier for formatting |
 | Tests          | Vitest + Testing Library, Storybook (with the Vitest addon + a11y addon), Playwright |
 
 ### 5.2 Data flow (local-first)
@@ -493,9 +494,11 @@ component ── useLiveQuery(collection) ──► TanStack DB collection ◄�
 
 - Paraglide messages live in `frontend/messages/en.json` and `fi.json`.
   **Every key exists in both files**, and a CI script checks this.
-- No user-visible literal appears in components. ESLint `react/jsx-no-literals`
-  (with an allowlist for punctuation) enforces this, along with a check for
-  string literals passed to `aria-*` and `title` props.
+- No user-visible literal appears in components. `frontend/eslint.i18n.js`
+  enforces this with `no-restricted-syntax` rules. It flags JSX text, string
+  children, and literals in text attributes (`alt`, `aria-label`, `title`,
+  `placeholder`, `label`…), allows punctuation and `alt=""`, and has its own
+  tests.
 - Language comes from the user setting if there is one, then the browser
   language, then English.
 - All dates, numbers, currencies and relative times are formatted through
