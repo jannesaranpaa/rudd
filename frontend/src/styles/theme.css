@@ -1,0 +1,257 @@
+/*
+ * # Rudd theme
+ *
+ * The single source of visual design tokens (docs/architecture.md §5.5,
+ * style guide in plan.md). Components use these tokens through Tailwind
+ * utilities (`bg-surface`, `text-fg-muted`, `rounded-lg`, `p-4`…) and never
+ * raw colors or arbitrary values. Tailwind's default color palette is
+ * switched off below, so `bg-red-500` doesn't exist.
+ *
+ * ## Layers
+ *
+ * 1. **Palettes**: two 12-step scales per theme, `accent` (brown/tan) and
+ *    `gray` (warm), generated with the Radix custom palette tool from the
+ *    inputs in plan.md (accent #603D29, gray #271D16, backgrounds #F9EDE6
+ *    and #181716). The steps follow Radix's conventions: 1–2 app
+ *    backgrounds, 3–5 component backgrounds, 6–8 borders, 9–10 solid fills,
+ *    11–12 text.
+ * 2. **Semantic tokens**: what components actually use (`fg`, `surface`,
+ *    `accent`, `on-accent`, `border-control`…). Each one maps to a palette
+ *    step per theme. Use these first, and use raw steps only when no
+ *    semantic token fits.
+ *
+ * ## Accessibility decisions (contrast ratios checked in theme.test.ts)
+ *
+ * - Body, secondary and accent text all meet WCAG AA (≥ 4.5:1) in both
+ *   themes, and most meet AAA.
+ * - In dark mode the generator lightens the accent to tan (#d29573). Radix
+ *   suggests white text on it, but that's only 2.5:1, so `on-accent` is the
+ *   dark background color there (7:1).
+ * - Text on the tinted `accent-subtle` background uses `on-accent-subtle`
+ *   (step 12). Step 11 is a hair under AA there in light mode (4.4999:1).
+ * - Borders that identify a control (inputs, checkboxes) use
+ *   `border-control` = gray-9, at least 3:1 against the background
+ *   (WCAG 1.4.11). The softer `border` is for decorative dividers only.
+ *
+ * ## Dark mode
+ *
+ * `<html data-theme="light|dark">` selects the palette. It's set before
+ * first paint by the inline script in index.html, from the user's
+ * preference (light, dark or system), and then kept in sync by
+ * `lib/theme`. Tailwind's `dark:` variant follows the same attribute.
+ */
+
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ── 1. Palettes ─────────────────────────────────────────────────────── */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --palette-bg: #f9ede6;
+
+  --palette-accent-1: #eeecea;
+  --palette-accent-2: #f7e4da;
+  --palette-accent-3: #ffd4b8;
+  --palette-accent-4: #ffc7a3;
+  --palette-accent-5: #fdbd99;
+  --palette-accent-6: #efb08d;
+  --palette-accent-7: #dc9e7c;
+  --palette-accent-8: #c58967;
+  --palette-accent-9: #603d29;
+  --palette-accent-10: #7d4726;
+  --palette-accent-11: #8b5433;
+  --palette-accent-12: #53311e;
+
+  --palette-gray-1: #eeecea;
+  --palette-gray-2: #e9e7e5;
+  --palette-gray-3: #e0dcda;
+  --palette-gray-4: #d9d3cf;
+  --palette-gray-5: #d1cac6;
+  --palette-gray-6: #cac1bb;
+  --palette-gray-7: #c0b5ae;
+  --palette-gray-8: #afa197;
+  --palette-gray-9: #827267;
+  --palette-gray-10: #77685e;
+  --palette-gray-11: #584c44;
+  --palette-gray-12: #281e17;
+
+  /* Text on solid accent (step 9) fills. */
+  --palette-on-accent: #ffffff;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --palette-bg: #181716;
+
+  --palette-accent-1: #1a1614;
+  --palette-accent-2: #211a16;
+  --palette-accent-3: #322118;
+  --palette-accent-4: #432513;
+  --palette-accent-5: #4f2e1a;
+  --palette-accent-6: #5e3b27;
+  --palette-accent-7: #734c36;
+  --palette-accent-8: #936145;
+  --palette-accent-9: #d29573;
+  --palette-accent-10: #c68a68;
+  --palette-accent-11: #f1b28f;
+  --palette-accent-12: #fde0d0;
+
+  --palette-gray-1: #1d1510;
+  --palette-gray-2: #241c17;
+  --palette-gray-3: #2e241c;
+  --palette-gray-4: #352921;
+  --palette-gray-5: #3d2f25;
+  --palette-gray-6: #47372b;
+  --palette-gray-7: #554438;
+  --palette-gray-8: #6e5c50;
+  --palette-gray-9: #7c695c;
+  --palette-gray-10: #89766a;
+  --palette-gray-11: #c3afa1;
+  --palette-gray-12: #f5ece5;
+
+  /* Dark text on the tan accent: white would be only 2.5:1. */
+  --palette-on-accent: #181716;
+}
+
+/* ── 2. Tailwind tokens ─────────────────────────────────────────────── */
+
+@theme {
+  /* Only Rudd's own colors exist. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Fonts: a rounded system face where available (playful, no download),
+     falling back to the regular system UI font. */
+  --font-*: initial;
+  --font-sans:
+    ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Type scale. Large and generous for a phone-first app: body text is
+     17 px. Each size has its own line height. */
+  --text-*: initial;
+  --text-sm: 0.9375rem; /* 15px: captions, metadata */
+  --text-sm--line-height: 1.4;
+  --text-base: 1.0625rem; /* 17px: body */
+  --text-base--line-height: 1.5;
+  --text-lg: 1.25rem; /* 20px: list titles, emphasis */
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.5rem; /* 24px: section headings */
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.875rem; /* 30px: page titles */
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 2.375rem; /* 38px: hero numbers, empty states */
+  --text-3xl--line-height: 1.1;
+
+  /* Spacing: a 4px base unit (`p-1` = 4px, `p-4` = 16px). Layout sticks
+     to multiples of 2 (8px) for an even grid, and 4px steps are for fine
+     alignment inside components. */
+  --spacing: 0.25rem;
+
+  /* Radii: generously rounded, never sharp. */
+  --radius-*: initial;
+  --radius-sm: 0.5rem; /* 8px: chips, small controls */
+  --radius-md: 0.75rem; /* 12px: inputs, buttons */
+  --radius-lg: 1.125rem; /* 18px: sheets, prominent boxes */
+  --radius-xl: 1.75rem; /* 28px: dialogs, hero areas */
+  --radius-full: 9999px; /* pills, avatars */
+
+  /* No drop shadows by default: hierarchy comes from 1px borders, space and
+     type (plan.md style guide), not from floating cards. */
+  --shadow-*: initial;
+  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.18); /* dialogs and popovers only */
+}
+
+/* `inline` makes utilities reference the variables, so they switch with
+   data-theme at runtime instead of being frozen at build time. */
+@theme inline {
+  /* Semantic tokens: use these. */
+  --color-bg: var(--palette-bg); /* page background */
+  --color-surface: var(--palette-gray-2); /* a box that earns emphasis */
+  --color-surface-hover: var(--palette-gray-3);
+  --color-fg: var(--palette-gray-12); /* body text */
+  --color-fg-muted: var(--palette-gray-11); /* secondary text */
+  --color-border: var(--palette-gray-6); /* decorative dividers */
+  --color-border-control: var(--palette-gray-9); /* input outlines (≥ 3:1) */
+  --color-accent: var(--palette-accent-9); /* primary action fill */
+  --color-accent-hover: var(--palette-accent-10);
+  --color-on-accent: var(--palette-on-accent); /* text on accent fill */
+  --color-accent-fg: var(--palette-accent-11); /* accent-colored text, links */
+  --color-accent-subtle: var(--palette-accent-3); /* tinted chips, selection */
+  --color-on-accent-subtle: var(--palette-accent-12); /* text on accent-subtle */
+  --color-accent-border: var(--palette-accent-7);
+  --color-focus: var(--palette-accent-9); /* focus rings */
+
+  /* Raw scales: only when no semantic token fits. */
+  --color-accent-1: var(--palette-accent-1);
+  --color-accent-2: var(--palette-accent-2);
+  --color-accent-3: var(--palette-accent-3);
+  --color-accent-4: var(--palette-accent-4);
+  --color-accent-5: var(--palette-accent-5);
+  --color-accent-6: var(--palette-accent-6);
+  --color-accent-7: var(--palette-accent-7);
+  --color-accent-8: var(--palette-accent-8);
+  --color-accent-9: var(--palette-accent-9);
+  --color-accent-10: var(--palette-accent-10);
+  --color-accent-11: var(--palette-accent-11);
+  --color-accent-12: var(--palette-accent-12);
+  --color-gray-1: var(--palette-gray-1);
+  --color-gray-2: var(--palette-gray-2);
+  --color-gray-3: var(--palette-gray-3);
+  --color-gray-4: var(--palette-gray-4);
+  --color-gray-5: var(--palette-gray-5);
+  --color-gray-6: var(--palette-gray-6);
+  --color-gray-7: var(--palette-gray-7);
+  --color-gray-8: var(--palette-gray-8);
+  --color-gray-9: var(--palette-gray-9);
+  --color-gray-10: var(--palette-gray-10);
+  --color-gray-11: var(--palette-gray-11);
+  --color-gray-12: var(--palette-gray-12);
+}
+
+/* ── 3. Base ─────────────────────────────────────────────────────────── */
+
+@layer base {
+  html {
+    background-color: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    /* Respect the user's text size setting; never lock it. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  /* One consistent, clearly visible focus ring for keyboard users. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-subtle);
+    color: var(--color-fg);
+  }
+
+  /* Motion is decoration: drop it for people who ask the OS to reduce it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
