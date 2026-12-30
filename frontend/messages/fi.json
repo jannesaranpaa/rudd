@@ -37,5 +37,9 @@
   "pwa_install_ios_hint": "Asenna Rudd napauttamalla Jaa ja sitten Lisää Koti-valikkoon.",
   "ui_loading": "Ladataan…",
   "ui_required": "pakollinen",
-  "ui_select_placeholder": "Valitse…"
+  "ui_select_placeholder": "Valitse…",
+  "ui_close": "Sulje",
+  "ui_notifications": "Ilmoitukset",
+  "ui_no_results": "Ei osumia",
+  "ui_dismiss": "Ohita"
 }
