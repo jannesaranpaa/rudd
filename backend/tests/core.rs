@@ -88,7 +88,7 @@ fn extractor_app() -> TestApp {
     let config = test_config(common::UNREACHABLE_DB);
     TestApp::from_router(
         rudd::core::http::with_middleware(router, &config),
-        TestApp::without_db().db,
+        TestApp::without_db().state,
     )
 }
 
@@ -214,7 +214,7 @@ async fn pages_through_every_row_exactly_once_in_order(db: PgPool) {
         Router::new()
             .route("/notes", get(list_notes))
             .with_state(db.clone()),
-        db,
+        TestApp::new(db).state,
     );
 
     let mut seen = Vec::new();
@@ -245,7 +245,7 @@ async fn tampered_cursors_are_rejected(db: PgPool) {
         Router::new()
             .route("/notes", get(list_notes))
             .with_state(db.clone()),
-        db,
+        TestApp::new(db).state,
     );
     app.get("/notes?cursor=bogus")
         .await

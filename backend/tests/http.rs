@@ -65,7 +65,7 @@ async fn panics_become_internal_errors_without_leaking_the_message() {
         ),
         &config,
     );
-    let app = TestApp::from_router(router, TestApp::without_db().db);
+    let app = TestApp::from_router(router, TestApp::without_db().state);
     let res = app.get("/boom").await;
     res.assert_error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
     assert!(!String::from_utf8_lossy(&res.body).contains("secret"));
@@ -153,7 +153,7 @@ async fn compresses_large_responses_when_the_client_accepts_it() {
         Router::new().route("/big", get(|| async { "rudd ".repeat(1000) })),
         &config,
     );
-    let app = TestApp::from_router(router, TestApp::without_db().db);
+    let app = TestApp::from_router(router, TestApp::without_db().state);
     let request = Request::get("/big")
         .header(header::ACCEPT_ENCODING, "gzip")
         .body(Body::empty())
