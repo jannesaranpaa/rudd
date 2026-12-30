@@ -17,7 +17,7 @@ test("the app loads without errors", async ({ page }) => {
 
   await page.goto("/");
   await expect(page.getByRole("main")).toBeAttached();
-  await expect(page).toHaveTitle("Rudd");
+  await expect(page).toHaveTitle(/· Rudd$/);
   expect(errors).toEqual([]);
 });
 

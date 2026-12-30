@@ -34,6 +34,6 @@ test("opens offline once the service worker has cached the shell", async ({ page
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole("main")).toBeAttached();
-  await expect(page).toHaveTitle("Rudd");
+  await expect(page).toHaveTitle(/· Rudd$/);
   await expect(page.locator("html")).toHaveAttribute("data-theme", /light|dark/);
 });

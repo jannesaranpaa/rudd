@@ -50,6 +50,12 @@ export interface ListRowProps {
   target?: ReactElement;
   /** Actions with their own targets, layered above the row's link. */
   trailing?: ReactNode;
+  /**
+   * Let the title and subtitle wrap instead of truncating to one line. Use
+   * it for short lists of choices (menus, sheets), where every word matters.
+   * Long scrolling lists keep one line per row.
+   */
+  wrap?: boolean;
   className?: string;
 }
 
@@ -60,8 +66,10 @@ export function ListRow({
   media,
   target,
   trailing,
+  wrap = false,
   className,
 }: ListRowProps) {
+  const fit = wrap ? "break-words" : "truncate";
   const hasSubtitle = subtitle !== undefined && subtitle !== null;
   const hasMeta = meta !== undefined && meta !== null;
   return (
@@ -84,7 +92,8 @@ export function ListRow({
         {target !== undefined ? (
           <Slot.Root
             className={cn(
-              "truncate text-lg font-semibold text-fg outline-none",
+              fit,
+              "text-lg font-semibold text-fg outline-none",
               // Stretch the click area over the whole row.
               "after:absolute after:inset-0 after:rounded-md after:content-['']",
               "focus-visible:after:outline-2 focus-visible:after:outline-focus",
@@ -94,9 +103,9 @@ export function ListRow({
             {title}
           </Slot.Root>
         ) : (
-          <span className="truncate text-lg font-semibold text-fg">{title}</span>
+          <span className={cn(fit, "text-lg font-semibold text-fg")}>{title}</span>
         )}
-        {hasSubtitle && <span className="truncate text-sm text-fg-muted">{subtitle}</span>}
+        {hasSubtitle && <span className={cn(fit, "text-sm text-fg-muted")}>{subtitle}</span>}
       </div>
       {hasMeta && <span className="shrink-0 text-sm text-fg-muted">{meta}</span>}
       {trailing !== undefined && (

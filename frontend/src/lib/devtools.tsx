@@ -9,8 +9,9 @@ import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 export default function Devtools() {
   return (
     <>
-      <TanStackRouterDevtools position="bottom-left" />
-      <ReactQueryDevtools buttonPosition="bottom-right" />
+      {/* Top corners: the bottom of the screen belongs to the app's navigation. */}
+      <TanStackRouterDevtools position="top-left" />
+      <ReactQueryDevtools buttonPosition="top-right" />
     </>
   );
 }
