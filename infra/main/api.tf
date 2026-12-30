@@ -39,8 +39,10 @@ resource "scaleway_container" "api" {
   # (docs: Serverless Containers limitations). The Rust server idles at a
   # few MB. Revisit when image uploads go live: decoding a large phone
   # photo can need more than 128 MB (core/imaging.rs).
-  cpu_limit          = 70
-  memory_limit_bytes = 128 * 1024 * 1024
+  cpu_limit = 70
+  # 128 MiB, written as Scaleway stores it (rounded to whole megabytes),
+  # or every plan would show a change.
+  memory_limit_bytes = 134 * 1000 * 1000
 
   # Nothing runs while there's no traffic: Scaleway scales to zero after
   # 15 idle minutes, and the next request has a cold start of a few

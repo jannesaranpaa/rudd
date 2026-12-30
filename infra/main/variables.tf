@@ -44,7 +44,8 @@ variable "api_initial_image_tag" {
     tag through the release workflow, not through this variable.
   EOT
   type        = string
-  default     = ""
+  # v0.1.0 created the container (docs/deployment.md §5).
+  default = "v0.1.0"
 }
 
 variable "api_custom_domain_enabled" {
