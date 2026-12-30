@@ -18,6 +18,7 @@ Rudd is the goodreads for your makeup
 | [pnpm](https://pnpm.io) | 10 | `corepack enable` picks the version from `frontend/package.json` |
 | [just](https://github.com/casey/just) | ≥ 1.40 | `cargo install just` or your package manager |
 | Docker with Compose | v2+ | Runs the dev services and the workflow linter |
+| [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) | 0.9 | `cargo install sqlx-cli --no-default-features --features rustls,postgres`. Used by `just migrate` and `just sqlx-prepare` |
 | [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) | optional | Only for `just coverage` (CI always runs it) |
 
 ### First run
@@ -25,6 +26,7 @@ Rudd is the goodreads for your makeup
 ```bash
 just setup   # create .env, install dependencies
 just up      # start postgres, S3 (RustFS) and mail (Mailpit)
+just migrate # apply database migrations
 just check   # format check, lint and tests
 ```
 
