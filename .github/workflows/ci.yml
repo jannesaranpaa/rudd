@@ -6,8 +6,8 @@
 # `just check` runs locally.
 #
 # Steps for tools that don't exist yet are added by the issues that introduce
-# them: frontend lint/typecheck/tests (#8), OpenAPI freshness (#6), i18n key
-# parity (#11), Storybook and Playwright (#13).
+# them: frontend lint/typecheck/tests (#8), i18n key parity (#11), Storybook
+# and Playwright (#13).
 name: CI
 
 on:
@@ -64,6 +64,8 @@ jobs:
         run: just fmt-check
       - name: Clippy
         run: just lint
+      - name: OpenAPI spec is up to date
+        run: just openapi-check
       - name: Tests with coverage
         run: just coverage >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

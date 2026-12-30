@@ -53,28 +53,36 @@ pub struct AppError {
 }
 
 /// The JSON body of every error response.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(example = json!({ "code": "products.not_found", "status": 404 }))]
 pub struct ErrorBody {
-    /// Stable machine-readable error code.
+    /// Stable machine-readable error code. The client translates it as
+    /// `error_<code>`.
+    #[schema(value_type = String, example = "products.not_found")]
     pub code: Cow<'static, str>,
     /// HTTP status code, repeated for self-contained logs.
+    #[schema(example = 404)]
     pub status: u16,
-    /// Optional structured information the client can act on.
+    /// Optional structured information the client can act on. For
+    /// `validation_failed` it is `{ "fields": [FieldError] }`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
     pub details: Option<Value>,
 }
 
 /// One invalid field in a validation error's `details.fields`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct FieldError {
     /// Path to the field in the request JSON, in camelCase, with array
     /// indexes: `variants[2].shadeName`.
     pub path: String,
     /// What's wrong, e.g. `length`, `range`, `email`, or a custom code.
     /// Translated on the client as `validation_<code>`.
+    #[schema(value_type = String, example = "length")]
     pub code: Cow<'static, str>,
     /// Parameters for the message, e.g. `{ "max": 200 }`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[schema(value_type = Object)]
     pub params: BTreeMap<String, Value>,
 }
 

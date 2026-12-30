@@ -14,5 +14,6 @@ pub mod extract;
 pub mod health;
 pub mod http;
 pub mod id;
+pub mod openapi;
 pub mod pagination;
 pub mod telemetry;
