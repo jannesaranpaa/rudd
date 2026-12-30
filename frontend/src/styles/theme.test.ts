@@ -48,6 +48,11 @@ const PAIRS: [string, string, number, string][] = [
   ["accent-12", "accent-3", 4.5, "text on a tinted chip: on-accent-subtle (AA)"],
   ["on-accent", "accent-9", 4.5, "text on a primary button (AA)"],
   ["on-accent", "accent-10", 4.5, "text on a hovered primary button (AA)"],
+  ["danger", "bg", 4.5, "error text (AA)"],
+  ["danger", "gray-2", 4.5, "error text on a surface (AA)"],
+  ["danger", "danger-subtle", 4.5, "error text on an error background (AA)"],
+  ["on-danger", "danger-solid", 4.5, "text on a destructive button (AA)"],
+  ["danger", "bg", 3, "error borders (WCAG 1.4.11)"],
   ["gray-9", "bg", 3, "input borders (WCAG 1.4.11)"],
   ["accent-9", "bg", 3, "focus ring (WCAG 1.4.11)"],
 ];

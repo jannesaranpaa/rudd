@@ -29,6 +29,9 @@
  *   dark background color there (7:1).
  * - Text on the tinted `accent-subtle` background uses `on-accent-subtle`
  *   (step 12). Step 11 is a hair under AA there in light mode (4.4999:1).
+ * - Danger (errors, destructive actions) is Radix red, deepened in light
+ *   mode so error text passes AA on surfaces too. Errors never rely on
+ *   color alone: they always come with an icon and text.
  * - Borders that identify a control (inputs, checkboxes) use
  *   `border-control` = gray-9, at least 3:1 against the background
  *   (WCAG 1.4.11). The softer `border` is for decorative dividers only.
@@ -89,6 +92,13 @@
 
   /* Text on solid accent (step 9) fills. */
   --palette-on-accent: #ffffff;
+
+  /* Danger: errors and destructive actions. Based on Radix red, deepened
+     from #ce2c31 so error text also passes AA on surfaces (5.1:1). */
+  --palette-danger: #b8252b;
+  --palette-danger-subtle: #feebec;
+  --palette-danger-solid: #b8252b;
+  --palette-on-danger: #ffffff;
 }
 
 [data-theme="dark"] {
@@ -124,6 +134,12 @@
 
   /* Dark text on the tan accent: white would be only 2.5:1. */
   --palette-on-accent: #181716;
+
+  /* Danger (Radix red, dark). Dark text on the fill: white is 3.9:1. */
+  --palette-danger: #ff9592;
+  --palette-danger-subtle: #3b1219;
+  --palette-danger-solid: #e5484d;
+  --palette-on-danger: #181716;
 }
 
 /* ── 2. Tailwind tokens ─────────────────────────────────────────────── */
@@ -196,6 +212,10 @@
   --color-on-accent-subtle: var(--palette-accent-12); /* text on accent-subtle */
   --color-accent-border: var(--palette-accent-7);
   --color-focus: var(--palette-accent-9); /* focus rings */
+  --color-danger: var(--palette-danger); /* error text and borders */
+  --color-danger-subtle: var(--palette-danger-subtle); /* error backgrounds */
+  --color-danger-solid: var(--palette-danger-solid); /* destructive button fill */
+  --color-on-danger: var(--palette-on-danger); /* text on danger-solid */
 
   /* Raw scales: only when no semantic token fits. */
   --color-accent-1: var(--palette-accent-1);
