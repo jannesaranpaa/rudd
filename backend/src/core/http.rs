@@ -21,6 +21,14 @@
 //!    connection.
 //! 7. **Timeout**: a request that runs longer than the configured limit gets
 //!    `408`.
+//! 8. **CSRF**: a state-changing request (anything but GET, HEAD, OPTIONS)
+//!    from another site is refused with `403 cross_origin_request`. Sessions
+//!    are cookies, which the browser attaches to cross-site requests too,
+//!    so this is what stops another site from acting as the signed-in user.
+//!    It uses the browser's `Sec-Fetch-Site` header and trusts exactly one
+//!    `Origin`, the frontend (`docs/architecture.md` §3.6). It's innermost,
+//!    right around the routes, so its refusal gets CORS headers and the
+//!    frontend can read it.
 
 use axum::{
     Router,
@@ -32,6 +40,7 @@ use tower_http::{
     catch_panic::CatchPanicLayer,
     compression::CompressionLayer,
     cors::CorsLayer,
+    csrf::{CsrfLayer, ProtectionError},
     request_id::MakeRequestUuid,
     timeout::TimeoutLayer,
     trace::{DefaultOnResponse, TraceLayer},
@@ -77,7 +86,8 @@ where
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             config.request_timeout,
-        ));
+        ))
+        .layer(csrf(config));
 
     router.layer(stack)
 }
@@ -91,6 +101,22 @@ fn panic_response(payload: Box<dyn std::any::Any + Send + 'static>) -> Response 
         .or_else(|| payload.downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "non-string panic payload".to_owned());
     AppError::internal(anyhow::anyhow!("handler panicked: {message}")).into_response()
+}
+
+/// Cross-site request forgery protection. See the module docs.
+fn csrf(config: &Config) -> CsrfLayer<impl Fn(ProtectionError) -> Response + Clone + use<>> {
+    let origin = config
+        .frontend_origin
+        .to_str()
+        .expect("the frontend origin was validated as ASCII when the config was parsed");
+    CsrfLayer::new()
+        .add_trusted_origin(origin)
+        .expect(
+            "the frontend origin was validated as scheme://host[:port] when the config was parsed",
+        )
+        .with_rejection_response(|_: ProtectionError| {
+            AppError::forbidden("cross_origin_request").into_response()
+        })
 }
 
 /// CORS for exactly one origin, the frontend, with credentials (cookies)
