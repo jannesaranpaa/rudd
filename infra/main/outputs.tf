@@ -10,16 +10,17 @@ output "dns_records" {
     [
       { type = "CNAME", name = var.domain, value = module.site_cdn.cname_target, purpose = "web app (Edge Services)" },
       { type = "CNAME", name = "images.${var.domain}", value = module.images_cdn.cname_target, purpose = "catalog images (Edge Services)" },
-      { type = "TXT", name = var.mail_domain, value = scaleway_tem_domain.main.spf_config, purpose = "email SPF" },
-      { type = "TXT", name = "${scaleway_tem_domain.main.dkim_name}.${var.mail_domain}", value = scaleway_tem_domain.main.dkim_config, purpose = "email DKIM" },
-      { type = "MX", name = var.mail_domain, value = scaleway_tem_domain.main.mx_config, purpose = "email bounces" },
+      { type = "TXT", name = var.mail_domain, value = scaleway_tem_domain.main.spf_value, purpose = "email SPF" },
+      # dkim_name and dmarc_name are already full names (with a trailing dot).
+      { type = "TXT", name = trimsuffix(scaleway_tem_domain.main.dkim_name, "."), value = scaleway_tem_domain.main.dkim_config, purpose = "email DKIM" },
+      { type = "MX", name = var.mail_domain, value = trimsuffix(scaleway_tem_domain.main.mx_config, "."), purpose = "email bounces" },
     ],
     # The API's record exists once the container does (first release, #18).
     local.api_released ? [
       { type = "CNAME", name = "api.${var.domain}", value = scaleway_container.api[0].domain_name, purpose = "API (Serverless Container)" },
     ] : [],
     scaleway_tem_domain.main.dmarc_name == "" ? [] : [
-      { type = "TXT", name = "${scaleway_tem_domain.main.dmarc_name}.${var.mail_domain}", value = scaleway_tem_domain.main.dmarc_config, purpose = "email DMARC" },
+      { type = "TXT", name = trimsuffix(scaleway_tem_domain.main.dmarc_name, "."), value = scaleway_tem_domain.main.dmarc_config, purpose = "email DMARC" },
     ],
   )
 }

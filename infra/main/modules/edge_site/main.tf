@@ -71,5 +71,11 @@ output "pipeline_id" {
 
 output "cname_target" {
   description = "Where the custom domain's CNAME must point."
-  value       = scaleway_edge_services_dns_stage.this.default_fqdn
+  # default_fqdn is filled in by Scaleway just after creation, so it can be
+  # empty in state right after the first apply. It's always
+  # <pipeline-id>.svc.edge.scw.cloud.
+  value = coalesce(
+    scaleway_edge_services_dns_stage.this.default_fqdn,
+    "${scaleway_edge_services_pipeline.this.id}.svc.edge.scw.cloud",
+  )
 }
