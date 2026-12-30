@@ -5,10 +5,16 @@
  */
 export { Button, type ButtonProps, buttonStyles } from "./Button";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { Combobox, type ComboboxOption, type ComboboxProps } from "./Combobox";
+export { Dialog, type DialogProps } from "./Dialog";
 export { Field, type FieldProps, useFieldControl } from "./Field";
 export { IconButton, type IconButtonProps } from "./IconButton";
 export { Input, type InputProps } from "./Input";
+export { Popover, type PopoverProps } from "./Popover";
 export { Select, type SelectOption, type SelectProps } from "./Select";
+export { Sheet, type SheetProps } from "./Sheet";
 export { Spinner, type SpinnerProps } from "./Spinner";
 export { Switch, type SwitchProps } from "./Switch";
+export { type Tab, Tabs, type TabsProps } from "./Tabs";
 export { TextArea, type TextAreaProps } from "./TextArea";
+export { Toaster } from "./Toaster";
