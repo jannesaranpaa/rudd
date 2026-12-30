@@ -4,6 +4,30 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Rudd</title>
+    <meta name="theme-color" content="#f9ede6" />
+    <!--
+      Applies the theme before first paint, so there is no flash of the wrong
+      colors. It mirrors getThemePreference/resolveTheme/applyTheme in
+      src/lib/theme/theme.ts (same key, same colors). theme.test.ts runs this
+      exact script to keep the two in sync. Keep it tiny and dependency-free.
+    -->
+    <script>
+      (function () {
+        var pref = "system";
+        try {
+          var saved = localStorage.getItem("rudd-theme");
+          if (saved === "light" || saved === "dark") pref = saved;
+        } catch (e) {}
+        var dark =
+          pref === "dark" ||
+          (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var theme = dark ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+        document
+          .querySelector('meta[name="theme-color"]')
+          .setAttribute("content", dark ? "#181716" : "#f9ede6");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

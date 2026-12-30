@@ -498,15 +498,34 @@ component ── useLiveQuery(collection) ──► TanStack DB collection ◄�
   - a strict 4px/8px spacing grid with a clear hierarchy
   - no cards within cards: boxes are for priority, not decoration
   - one obvious primary action per screen
-- **Colors**:
-  - The accent and gray scales are generated once with the Radix custom
-    palette tool from `plan.md` and stored as Tailwind tokens.
-  - Light mode: accent `#603D29`, background `#F9EDE6`.
-  - Dark mode: background `#181716`, with a **tan accent** in place of
-    `#603D29` (the exact value is chosen to meet WCAG AA, ~`#C8A07A`).
-  - The theme follows `prefers-color-scheme`. A user override (light, dark or
-    system) is stored in settings and in localStorage so it applies before the
-    first paint.
+- **Tokens** live in `frontend/src/styles/theme.css` (Tailwind v4 `@theme`).
+  Tailwind's default palette, fonts, sizes and radii are switched off, so
+  only Rudd's tokens exist.
+  - **Colors**: 12-step accent and gray scales generated with the Radix
+    custom tool from the plan's inputs. Light uses accent `#603D29` on
+    `#F9EDE6`. In dark mode, on `#181716`, the generator lightens the
+    accent to tan `#d29573`.
+  - Components use **semantic tokens**: `bg`, `surface`, `fg`, `fg-muted`,
+    `border`, `border-control`, `accent`, `on-accent`, `accent-fg`,
+    `accent-subtle`, `on-accent-subtle` and `focus`.
+  - Contrast is enforced by `theme.test.ts`. Text is AA or better.
+    `on-accent` is dark on the tan accent, because white would be 2.5:1.
+    Control borders are at least 3:1.
+  - **Type**: Raleway for text and UI, and Playfair Display for headings.
+    Both are self-hosted variable fonts (Fontsource, OFL), never loaded
+    from Google's CDN, which would send visitors' IPs to Google. They're
+    split by unicode-range (Latin is about 88 KB for both), with lining
+    numerals on, since Raleway's default old-style digits look uneven in
+    prices and dates. The scale is large and mobile-first (body 17 px,
+    titles 30 px).
+  - **Spacing**: a 4 px base unit, with layout in multiples of 8 px.
+  - **Radii**: 8 to 28 px plus `full`.
+  - **Shadows**: none by default (`shadow-overlay` for dialogs only).
+- **Theme**: light, dark or system (the default), stored per device in
+  localStorage (`lib/theme`). An inline script in `index.html` applies it
+  before first paint, so there is no flash, and a test runs that exact
+  script against the TypeScript logic. `<meta name="theme-color">` follows
+  the theme. Syncing the preference to account settings comes with #22.
 
 ### 5.6 i18n and localization
 
