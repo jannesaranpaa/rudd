@@ -59,7 +59,23 @@ impl AppState {
 /// nested under `/api/v1` here as they arrive. Operational routes
 /// (health probes) live at the root.
 pub fn routes() -> OpenApiRouter<AppState> {
-    let api = OpenApiRouter::new().nest("/auth", domains::auth::router());
+    routes_with(&RouteSettings::default())
+}
+
+/// Settings that change how routes behave, not which routes exist. The
+/// spec is the same for any of them.
+struct RouteSettings {
+    auth_rate_burst: u32,
+}
+
+impl Default for RouteSettings {
+    fn default() -> Self {
+        Self { auth_rate_burst: 5 }
+    }
+}
+
+fn routes_with(settings: &RouteSettings) -> OpenApiRouter<AppState> {
+    let api = OpenApiRouter::new().nest("/auth", domains::auth::router(settings.auth_rate_burst));
     core::openapi::base_router()
         .merge(core::health::router())
         .nest("/api/v1", api)
@@ -77,7 +93,10 @@ pub fn api_spec() -> utoipa::openapi::OpenApi {
 /// Unknown paths and unsupported methods answer with the standard error JSON
 /// (`route_not_found`, `method_not_allowed`), like every other error.
 pub fn app(state: AppState) -> Router {
-    let (router, spec) = routes().split_for_parts();
+    let settings = RouteSettings {
+        auth_rate_burst: state.config.auth_rate_burst,
+    };
+    let (router, spec) = routes_with(&settings).split_for_parts();
     let router = router
         .merge(SwaggerUi::new("/docs").url("/openapi.json", spec))
         .fallback(|| async { AppError::not_found("route_not_found") })

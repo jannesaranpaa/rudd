@@ -2,7 +2,8 @@
 //! verifying an email and resending its link.
 //!
 //! Each client IP (see [`super::session::client_ip`]) may make a burst of
-//! 5 such requests, then one more every 12 seconds (5 a minute). That's
+//! 5 such requests (`RUDD_AUTH_RATE_BURST`), then one more every 12 seconds
+//! (5 a minute). That's
 //! plenty for a person mistyping a password, and makes guessing passwords,
 //! or flooding inboxes with verification emails, impractical. Past the
 //! limit the answer is `429 too_many_requests` with `Retry-After`.
@@ -25,8 +26,6 @@ use utoipa_axum::router::OpenApiRouter;
 use super::session::client_ip;
 use crate::core::error::AppError;
 
-/// Requests allowed in a burst.
-const BURST: u32 = 5;
 /// After the burst, one more request per this period.
 const PERIOD: Duration = Duration::from_secs(12);
 
@@ -44,16 +43,16 @@ impl KeyExtractor for ClientIp {
     }
 }
 
-/// Applies the limit to every route of `router`. Each call starts its own
-/// counters.
-pub fn limit<S>(router: OpenApiRouter<S>) -> OpenApiRouter<S>
+/// Applies the limit, with bursts of `burst` requests, to every route of
+/// `router`. Each call starts its own counters.
+pub fn limit<S>(router: OpenApiRouter<S>, burst: u32) -> OpenApiRouter<S>
 where
     S: Clone + Send + Sync + 'static,
 {
     let config = GovernorConfigBuilder::default()
         .key_extractor(ClientIp)
         .period(PERIOD)
-        .burst_size(BURST)
+        .burst_size(burst.max(1))
         .finish()
         .expect("the period and burst are non-zero");
     let layer = GovernorLayer::new(config).error_handler(|error| match error {

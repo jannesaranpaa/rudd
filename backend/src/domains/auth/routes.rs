@@ -19,14 +19,14 @@ use crate::{
 };
 
 /// The auth routes. The ones that check secrets or send email are rate
-/// limited (see [`rate_limit`]).
-pub fn router() -> OpenApiRouter<AppState> {
+/// limited (see [`rate_limit`]), with bursts of `rate_burst` requests.
+pub fn router(rate_burst: u32) -> OpenApiRouter<AppState> {
     let limited = OpenApiRouter::new()
         .routes(routes!(register))
         .routes(routes!(resend_verification))
         .routes(routes!(verify_email))
         .routes(routes!(login));
-    rate_limit::limit(limited)
+    rate_limit::limit(limited, rate_burst)
         .routes(routes!(logout))
         .routes(routes!(me))
 }

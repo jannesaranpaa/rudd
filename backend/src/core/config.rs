@@ -24,6 +24,7 @@
 //! | `S3_BUCKET` | *(required)* | Bucket for all images (catalog and user prefixes) |
 //! | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | *(required)* | S3 credentials |
 //! | `S3_PUBLIC_BASE_URL` | *(required)* | Public URL of the bucket root for catalog images, e.g. `https://images.rudd.jssa.fi` |
+//! | `RUDD_AUTH_RATE_BURST` | `5` | Requests a client may make in a burst to the auth endpoints that check secrets or send email, before one per 12 s. Only end-to-end tests raise it, since all their browsers share one IP |
 //! | `RUDD_MAIL_FROM` | `Rudd <noreply@localhost>` | Sender of every email, e.g. `Rudd <noreply@mail.rudd.jssa.fi>` |
 //! | `SMTP_HOST` | – | SMTP server for outgoing email. Unset: emails are only logged, never sent |
 //! | `SMTP_PORT` | `587` | SMTP port |
@@ -59,6 +60,8 @@ pub struct Config {
     pub storage: StorageConfig,
     /// Outgoing email.
     pub mail: MailConfig,
+    /// Burst size of the auth rate limit (`domains::auth::rate_limit`).
+    pub auth_rate_burst: u32,
 }
 
 /// How email is sent (see [`crate::core::mail`]).
@@ -207,6 +210,7 @@ impl Config {
             )?),
             storage,
             mail,
+            auth_rate_burst: parse_or(&lookup, "RUDD_AUTH_RATE_BURST", "5")?,
         })
     }
 }
@@ -222,6 +226,7 @@ impl fmt::Debug for Config {
             .field("request_timeout", &self.request_timeout)
             .field("storage", &self.storage)
             .field("mail", &self.mail)
+            .field("auth_rate_burst", &self.auth_rate_burst)
             .finish()
     }
 }
