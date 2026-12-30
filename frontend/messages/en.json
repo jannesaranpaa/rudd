@@ -37,5 +37,9 @@
   "pwa_install_ios_hint": "To install Rudd, tap Share and then Add to Home Screen.",
   "ui_loading": "Loading…",
   "ui_required": "required",
-  "ui_select_placeholder": "Choose…"
+  "ui_select_placeholder": "Choose…",
+  "ui_close": "Close",
+  "ui_notifications": "Notifications",
+  "ui_no_results": "No matches",
+  "ui_dismiss": "Dismiss"
 }
