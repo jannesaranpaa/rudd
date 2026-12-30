@@ -687,3 +687,11 @@ Labels are translation keys `product_type_<key>`.
     image (Terraform ignores the image after creating the container).
   - Migrations run as `rudd-ci`, which may change the schema. The API's own
     `rudd-api` identity can only read and write data.
+- **Deep links** answer 200 because every page of the app is stored in
+  the bucket as its own copy of `index.html`. Neither the bucket nor Edge
+  Services can rewrite paths, and the bucket's fallback to `index.html` is
+  an error document, which comes with status 404. This only works for
+  routes without parameters, so the build refuses a `$param` route
+  (`frontend/scripts/app-paths.ts`). Identify things with search
+  parameters (`/product?id=…`), or decide on other hosting for the HTML
+  before adding one.

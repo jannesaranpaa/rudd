@@ -153,6 +153,16 @@ never deleted, since a browser or service worker still on the previous
 version may ask for them. Everything else (`index.html`, `sw.js`, the
 manifest) is revalidated on every load, so a release shows up right away.
 
+Deep links: the bucket's website mode serves `index.html` for any missing
+path, but as an error document, so with status 404. So each page of the
+app (`me`, `diary`…) is also stored as its own copy of `index.html`, and
+answers 200. Unknown paths still get a real 404.
+[`frontend/scripts/app-paths.ts`](../frontend/scripts/app-paths.ts) lists
+the pages from the router.
+
+The CDN allows one full purge at a time, and one purge of specific objects
+every 5 minutes. A release does one full purge.
+
 ### The first release
 
 Scaleway won't create a container for an image that doesn't exist yet, so
