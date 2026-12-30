@@ -16,7 +16,7 @@ live at Cloudflare and are added by hand from a Terraform output (§4).
 | Catalog images | Bucket `rudd-jssa-images` (`catalog/` public, `user/` private) behind Edge Services | `https://images.rudd.jssa.fi` |
 | API | Serverless Container `api` (scales to zero), images in private registry `rudd-jssa`. Created by the first release (§5) | `https://api.rudd.jssa.fi` |
 | Database | Serverless SQL Database `rudd` (PostgreSQL, scales to zero) | IAM-authenticated, TLS |
-| Email | Transactional Email domain, on the `essential` plan (300 emails a month included, no commitment) | sends from `mail.rudd.jssa.fi` |
+| Email | Transactional Email domain, on the `essential` plan (300 emails a month included, no commitment). The API sends over SMTP with TLS (port 465), authenticated with its own `rudd-api` key | sends from `noreply@mail.rudd.jssa.fi` |
 | Identities | IAM applications `rudd-api` (runtime) and `rudd-ci` (releases), least privilege | |
 | Terraform state | Private, versioned bucket `rudd-jssa-tfstate` | |
 

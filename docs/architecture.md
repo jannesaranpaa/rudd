@@ -152,7 +152,8 @@ Rules:
   { "code": "products.version_conflict", "status": 409, "details": { "current": { … } } }
   ```
   The backend **never returns user-facing text**. `code` is a stable
-  identifier. The frontend maps it to the translation key `error_<code>` and
+  identifier. (Emails are the one exception: an email has no frontend to
+  translate it, so `core::mail` callers write it in the user's language.) The frontend maps it to the translation key `error_<code>` and
   falls back to a generic message per status. Validation errors list field
   paths with their codes.
 - **Auth extractor**: `CurrentUser` (required) and `MaybeUser` (optional).
@@ -196,13 +197,36 @@ and OAuth can be added later as new credential kinds without touching
 - `sessions(id, user_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip)`:
   - The token is 32 random bytes. Only its SHA-256 hash is stored.
   - The cookie is `rudd_session`: `HttpOnly; Secure; SameSite=Lax; Path=/`, on the API host.
-  - Expiry slides: 30 days, refreshed on use at most once per hour.
+    The app (`rudd.jssa.fi`) and the API (`api.rudd.jssa.fi`) are the same
+    site, so `Lax` still sends it on the app's requests.
+  - Expiry slides: 30 days, refreshed on use at most once per hour. The
+    browser keeps the cookie for 400 days (the most browsers allow), and the
+    server decides when the session ends, so the cookie needn't be resent on
+    every request.
 - `email_tokens(id, user_id, purpose enum('verify'|'reset'), token_hash, expires_at, used_at)`.
-- CSRF: `SameSite=Lax`, plus requiring the `Origin` header to match the
-  configured frontend origin on every non-GET request.
-- Login and reset endpoints are rate-limited. Login returns the same error
-  whether the email is unknown or the password is wrong.
-- Users can list their sessions and revoke them ("log out other devices").
+  Verification links work once, for 24 hours. A new one voids the old ones.
+- Passwords: argon2id at the library's default (OWASP) cost, at least 10
+  characters, no composition rules.
+- **Verification**: an account can't sign in until its address is
+  verified. The link in the email verifies it **and signs in**, so there's
+  no extra step. Registering an unverified address again replaces its
+  password and voids older links, so whoever registered your address first
+  can't keep a password you don't know.
+- **No account enumeration**: register and "resend the link" answer the
+  same for any address. The owner of an already registered address gets an
+  email saying so instead. Login answers `auth.invalid_credentials` for an
+  unknown address too, after the same password-hashing time. Only the right
+  password reveals `auth.email_not_verified`.
+- CSRF: `SameSite=Lax`, plus tower-http's `CsrfLayer` on every non-GET
+  request: the browser's `Sec-Fetch-Site`, with the frontend's origin as
+  the one trusted `Origin` (`403 cross_origin_request` otherwise).
+- Login, register and both verification endpoints are rate-limited per
+  client IP: a burst of 5, then one per 12 seconds, answered with
+  `429 too_many_requests` and `Retry-After`. Behind Scaleway's proxy the
+  client IP is the **last** `X-Forwarded-For` entry, the one the proxy
+  adds. The counters live in memory, which is enough while the API runs as
+  one container.
+- Users can list their sessions and revoke them ("log out other devices", #21).
 
 ### 3.7 Images
 
