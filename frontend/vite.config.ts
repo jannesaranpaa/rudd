@@ -17,7 +17,26 @@ import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
+
+/** A Vitest project running every story with fixed theme and language. */
+function storybookProject(theme: "light" | "dark", locale: "en" | "fi") {
+  return {
+    extends: true,
+    plugins: [storybookTest({ configDir: ".storybook", initialGlobals: { theme, locale } })],
+    test: {
+      name: `stories-${theme}-${locale}`,
+      browser: {
+        enabled: true,
+        headless: true,
+        provider: playwright(),
+        instances: [{ browser: "chromium" }],
+      },
+    },
+  } satisfies TestProjectInlineConfiguration;
+}
 
 export default defineConfig({
   plugins: [
@@ -49,10 +68,23 @@ export default defineConfig({
     strictPort: true,
   },
   test: {
-    environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
-    // Tests sit next to the code they test.
-    include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
+    projects: [
+      {
+        // Unit and component tests in jsdom. They sit next to the code they test.
+        extends: true,
+        test: {
+          name: "unit",
+          environment: "jsdom",
+          setupFiles: ["./src/test/setup.ts"],
+          include: ["src/**/*.test.{ts,tsx}"],
+        },
+      },
+      // Every story is a test: rendered in real Chromium, with its play
+      // function run and axe accessibility checks enforced. Two projects
+      // cover both themes and both languages without doubling everything.
+      storybookProject("light", "en"),
+      storybookProject("dark", "fi"),
+    ],
   },
 });

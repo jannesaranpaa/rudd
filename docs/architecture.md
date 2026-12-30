@@ -627,8 +627,8 @@ The parser is a pure function with extensive unit tests.
 | Backend unit | `cargo test` | Pure logic: INCI parser, stats math, visibility rules, expiry |
 | Backend integration | `#[sqlx::test]` (fresh DB per test) + router via `tower::ServiceExt::oneshot` | Each domain's endpoints and cross-domain flows (e.g. using a routine creates usages in the daily look; a block hides content). Happy paths plus meaningful failure logic, not every error branch |
 | Frontend unit/component | Vitest + Testing Library | Components, hooks, collection handlers (with a mocked API) |
-| Stories | Storybook + Vitest addon + a11y addon | Every component and page story renders, interaction tests where relevant, axe passes |
-| E2E | Playwright against the full stack (compose + backend + vite preview) | Key journeys: register → scan/import → add unit → use → run out; looks/routines; friends and visibility |
+| Stories | Storybook 11 + `@storybook/addon-vitest` (real Chromium) + a11y addon | Every story is a test: rendered, its play function run, axe accessibility enforced (`a11y.test: "error"`). Two Vitest projects run every story in light + English and dark + Finnish |
+| E2E | Playwright: API on :8081 with its own `rudd_e2e` database, plus a production build of the app on :4173, on mobile (Pixel 7) and desktop | Smoke now (theme before first paint, language, cross-origin API calls with cookies). Later: key journeys, e.g. register → scan/search → import/add → add unit → use → run out; looks/routines; friends and visibility |
 
 There is no hard coverage threshold. Coverage is reported in CI.
 
