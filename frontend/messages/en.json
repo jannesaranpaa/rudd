@@ -34,5 +34,8 @@
   "pwa_update_available": "A new version of Rudd is available.",
   "pwa_update_reload": "Reload",
   "pwa_install": "Install Rudd",
-  "pwa_install_ios_hint": "To install Rudd, tap Share and then Add to Home Screen."
+  "pwa_install_ios_hint": "To install Rudd, tap Share and then Add to Home Screen.",
+  "ui_loading": "Loading…",
+  "ui_required": "required",
+  "ui_select_placeholder": "Choose…"
 }
