@@ -1,0 +1,34 @@
+/**
+ * Vite config for the Rudd web app, plus the Vitest config for its tests.
+ *
+ * Plugin order matters: the TanStack Router plugin must come before React,
+ * because it generates `src/routeTree.gen.ts` from the files in
+ * `src/routes/` and code-splits each route into its own chunk, so a screen's
+ * code only loads when the user goes there.
+ */
+import { fileURLToPath } from "node:url";
+
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react()],
+  resolve: {
+    // `~/lib/api` instead of `../../../lib/api`.
+    alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
+  },
+  server: {
+    // Must match RUDD_FRONTEND_ORIGIN on the backend, the only origin CORS
+    // allows. strictPort fails loudly instead of silently moving to 5174.
+    port: 5173,
+    strictPort: true,
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test/setup.ts"],
+    // Tests sit next to the code they test.
+    include: ["src/**/*.test.{ts,tsx}"],
+    restoreMocks: true,
+  },
+});

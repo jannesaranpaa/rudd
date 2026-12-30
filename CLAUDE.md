@@ -37,7 +37,7 @@ commands you'll use most:
 
 ```
 just up            # start dev services (postgres, S3, mailpit)
-just dev           # apply migrations, then run the app
+just dev           # apply migrations, then run API (:8080) and web app (:5173)
 just migrate       # apply pending migrations to the dev database (sqlx-cli)
 just new-migration <name>  # create backend/migrations/<timestamp>_<name>.sql
 just check         # everything CI runs: fmt, clippy, lint, typecheck, tests

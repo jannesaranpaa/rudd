@@ -47,7 +47,7 @@ later feature is "just add a domain".
 
 **Frontend skeleton**
 8. Vite + React + TS strict, TanStack Router (file-based), Query, DB, Form,
-   Table, and the ESLint rules including `jsx-no-literals`.
+   Table, and the ESLint rules including the no-hardcoded-text rules.
 9. API client: `openapi-typescript` generation (`just api-types`) plus an
    `openapi-fetch` client with credentials, error-code mapping and a
    `notify()` toast helper.
