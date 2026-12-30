@@ -22,11 +22,21 @@ resource "scaleway_container" "api" {
   deploy         = var.api_image_tag != ""
 
   # The server reads PORT (backend/src/core/config.rs).
-  port               = 8080
-  memory_limit_bytes = 512 * 1024 * 1024
-  # Scale to zero when idle. Raise min_scale to 1 if cold starts hurt.
+  port = 8080
+
+  # The smallest instance Scaleway offers: 70 mvCPU and 128 MB
+  # (docs: Serverless Containers limitations). The Rust server idles at a
+  # few MB. Revisit when image uploads go live: decoding a large phone
+  # photo can need more than 128 MB (core/imaging.rs).
+  cpu_limit          = 70
+  memory_limit_bytes = 128 * 1024 * 1024
+
+  # Nothing runs while there's no traffic: Scaleway scales to zero after
+  # 15 idle minutes, and the next request has a cold start of a few
+  # seconds. At most one instance, which is plenty for early traffic and
+  # caps the cost. Raise max_scale when needed.
   min_scale = 0
-  max_scale = 3
+  max_scale = 1
   privacy   = "public"
   protocol  = "http1"
   timeout   = 60
