@@ -1,24 +1,31 @@
 /**
- * Entry point: creates the query client and router and mounts the app.
+ * Entry point: creates the query client, the cache persister and the
+ * router, and mounts the app.
+ *
+ * `PersistQueryClientProvider` restores the cache from IndexedDB before
+ * queries run, so collections show last visit's data immediately and then
+ * refresh in the background (see `lib/db/persistence.ts`).
  */
-import { QueryClientProvider } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { createPersister, persistOptions } from "./lib/db";
 import { createQueryClient } from "./lib/query-client";
 import { createAppRouter } from "./router";
 
 const queryClient = createQueryClient();
-const router = createAppRouter({ queryClient });
+const persister = createPersister();
+const router = createAppRouter({ queryClient, persister });
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html must contain #root");
 
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions(persister)}>
       <RouterProvider router={router} />
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   </StrictMode>,
 );

@@ -96,6 +96,9 @@ Run `just check` before you say work is done.
   `src/lib/i18n`. Never build them by hand.
 - **Data access**: components read through `useLiveQuery` on TanStack DB
   collections and write through collection mutations, which are optimistic.
+  Declare server data with `createSyncedCollection` (`src/lib/db`). It is
+  persisted to IndexedDB automatically. Wrap every mutation in
+  `withFeedback(tx, { success, onConflict? })`.
   Never call `fetch` in a component. The API client comes from
   `src/lib/api` (`api` + `unwrap`), and its types are generated from
   `api/openapi.json` by `just openapi`. Never edit `schema.d.ts`.

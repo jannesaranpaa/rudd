@@ -7,6 +7,7 @@
  * screen renders.
  */
 import type { QueryClient } from "@tanstack/react-query";
+import type { Persister } from "@tanstack/react-query-persist-client";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import { routeTree } from "./routeTree.gen";
@@ -14,6 +15,8 @@ import { routeTree } from "./routeTree.gen";
 /** What every route's `beforeLoad`/`loader` receives as `context`. */
 export interface RouterContext {
   queryClient: QueryClient;
+  /** The cache persister, needed to wipe local data on logout. */
+  persister: Persister;
 }
 
 /**
