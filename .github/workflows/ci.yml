@@ -45,13 +45,24 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
+      # S3-compatible storage for the media tests, like `just up` locally.
+      # Tests create their own bucket and access policy.
+      s3:
+        image: rustfs/rustfs:1.1.0
+        env:
+          RUSTFS_ACCESS_KEY: rudd
+          RUSTFS_SECRET_KEY: rudd-dev-secret
+        ports: ["9000:9000"]
     env:
       DATABASE_URL: postgres://rudd:rudd@localhost:5432/rudd
+      S3_ENDPOINT: http://localhost:9000
+      S3_ACCESS_KEY: rudd
+      S3_SECRET_KEY: rudd-dev-secret
     steps:
       - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-llvm-cov
+          tool: just,cargo-llvm-cov,sqlx-cli
       # The toolchain itself comes from backend/rust-toolchain.toml. Coverage
       # also needs the LLVM tools for that exact toolchain.
       - name: Install toolchain
@@ -62,10 +73,16 @@ jobs:
           workspaces: backend
       - name: Format
         run: just fmt-check
+      # `sqlx::query!` checks queries against the live schema at compile
+      # time, so migrate before anything compiles.
+      - name: Migrate database
+        run: just migrate
       - name: Clippy
         run: just lint
       - name: OpenAPI spec is up to date
         run: just openapi-check
+      - name: sqlx offline metadata is up to date
+        run: just sqlx-check
       - name: Tests with coverage
         run: just coverage >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
