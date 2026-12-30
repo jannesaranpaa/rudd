@@ -26,6 +26,7 @@ their units, usage, looks and routines, and share them with friends.
   pushed, printed or pasted anywhere**. Load it with
   `set -a; . ./.env.prod; set +a` in the same command that needs it. Add new
   variables to `.env.prod.example` without their values.
+- `backend/.sqlx/`: generated offline query metadata. Commit it, never edit it.
 - `backend/migrations/`: sqlx migrations. They are forward-only. Never edit a
   migration that has been merged.
 
@@ -37,14 +38,14 @@ commands you'll use most:
 ```
 just up            # start dev services (postgres, S3, mailpit)
 just dev           # apply migrations, then run the app
-just migrate       # apply pending migrations to the dev database
+just migrate       # apply pending migrations to the dev database (sqlx-cli)
 just new-migration <name>  # create backend/migrations/<timestamp>_<name>.sql
 just check         # everything CI runs: fmt, clippy, lint, typecheck, tests
 just test-backend  # cargo test (needs `just up`)
 just test-frontend # vitest + storybook tests
 just e2e           # playwright against the full stack
 just openapi       # regenerate api/openapi.json AND frontend API types
-just sqlx-prepare  # refresh backend/.sqlx after changing queries
+just sqlx-prepare  # refresh backend/.sqlx after changing queries (CI checks it)
 just storybook
 ```
 

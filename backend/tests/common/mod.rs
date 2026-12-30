@@ -57,15 +57,63 @@ pub const FRONTEND: &str = "https://rudd.example";
 /// A Postgres URL where nothing listens, for tests about a missing database.
 pub const UNREACHABLE_DB: &str = "postgres://rudd:rudd@127.0.0.1:1/rudd";
 
-/// Configuration used by every test app: defaults, plus the given database
-/// and a fixed frontend origin.
+/// Configuration used by every test app: defaults, plus the given database,
+/// a fixed frontend origin, and object storage.
+///
+/// Storage settings come from the environment (`.env` locally, the RustFS
+/// service in CI), falling back to the `compose.yaml` defaults. Tests that
+/// store files use a separate bucket ([`TEST_BUCKET`]), so they never touch
+/// dev data.
 pub fn test_config(database_url: &str) -> Config {
+    let env = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.to_owned());
+    let endpoint = env("S3_ENDPOINT", "http://localhost:9000");
     Config::from_lookup(|key| match key {
         "DATABASE_URL" => Some(database_url.to_owned()),
         "RUDD_FRONTEND_ORIGIN" => Some(FRONTEND.to_owned()),
+        "S3_ENDPOINT" => Some(endpoint.clone()),
+        "S3_BUCKET" => Some(TEST_BUCKET.to_owned()),
+        "S3_ACCESS_KEY" => Some(env("S3_ACCESS_KEY", "rudd")),
+        "S3_SECRET_KEY" => Some(env("S3_SECRET_KEY", "rudd-dev-secret")),
+        "S3_PUBLIC_BASE_URL" => Some(format!("{endpoint}/{TEST_BUCKET}")),
         _ => None,
     })
     .expect("test config is valid")
+}
+
+/// Bucket used by tests that store files.
+pub const TEST_BUCKET: &str = "rudd-test";
+
+/// Creates [`TEST_BUCKET`] if needed and applies the same access rule as
+/// production: anonymous reads on `catalog/` only. Idempotent, so every
+/// storage test can call it first.
+pub async fn prepare_test_bucket(storage: &rudd::core::storage::Storage) {
+    let client = storage.client();
+    if client
+        .head_bucket()
+        .bucket(TEST_BUCKET)
+        .send()
+        .await
+        .is_err()
+    {
+        // Two tests may race to create it. "Already exists" is fine.
+        let _ = client.create_bucket().bucket(TEST_BUCKET).send().await;
+    }
+    let policy = serde_json::json!({
+        "Version": "2012-10-17",
+        "Statement": [{
+            "Effect": "Allow",
+            "Principal": { "AWS": ["*"] },
+            "Action": ["s3:GetObject"],
+            "Resource": [format!("arn:aws:s3:::{TEST_BUCKET}/catalog/*")],
+        }],
+    });
+    client
+        .put_bucket_policy()
+        .bucket(TEST_BUCKET)
+        .policy(policy.to_string())
+        .send()
+        .await
+        .expect("S3 must be reachable for storage tests: run `just up`");
 }
 
 /// The real application, ready to receive in-memory requests.
@@ -74,6 +122,8 @@ pub struct TestApp {
     router: Router,
     /// The pool the app uses. Handy for arranging and asserting database state.
     pub db: PgPool,
+    /// The full app state, for calling services directly in tests.
+    pub state: AppState,
 }
 
 /// A response with its body already collected.
@@ -91,9 +141,11 @@ impl TestApp {
     /// The app wired to a test database from `#[sqlx::test]`.
     pub fn new(db: PgPool) -> Self {
         let config = test_config("postgres://unused-the-pool-is-injected@localhost/x");
+        let state = AppState::new(config, db.clone());
         Self {
-            router: app(AppState::new(config, db.clone())),
+            router: app(state.clone()),
             db,
+            state,
         }
     }
 
@@ -102,16 +154,22 @@ impl TestApp {
     pub fn without_db() -> Self {
         let config = test_config(UNREACHABLE_DB);
         let db = rudd::core::db::pool(&config).expect("valid url");
+        let state = AppState::new(config, db.clone());
         Self {
-            router: app(AppState::new(config, db.clone())),
+            router: app(state.clone()),
             db,
+            state,
         }
     }
 
     /// Wraps any router (e.g. a stand-in route under test) instead of the
-    /// production one.
-    pub fn from_router(router: Router, db: PgPool) -> Self {
-        Self { router, db }
+    /// production one. `state` is what services under test receive.
+    pub fn from_router(router: Router, state: AppState) -> Self {
+        Self {
+            router,
+            db: state.db.clone(),
+            state,
+        }
     }
 
     /// Sends any request.

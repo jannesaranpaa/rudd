@@ -53,8 +53,23 @@ dev: migrate
     cd {{ backend }} && cargo run -- serve
 
 # Apply pending database migrations to the dev database.
+#
+# This uses sqlx-cli rather than `rudd migrate`, because compiling the server
+# needs the migrated schema: `sqlx::query!` checks every query against the
+# database at compile time. Production runs `rudd migrate`, with the
+# migrations embedded in the release binary.
 migrate:
-    cd {{ backend }} && cargo run --quiet -- migrate
+    cd {{ backend }} && sqlx migrate run
+
+# Refresh backend/.sqlx (offline query metadata) after changing a query or
+# migration, then commit it. It lets the release build compile without a
+# database (SQLX_OFFLINE=true).
+sqlx-prepare: migrate
+    cd {{ backend }} && cargo sqlx prepare -- --all-targets
+
+# Fail if backend/.sqlx is out of date with the queries (CI runs this).
+sqlx-check:
+    cd {{ backend }} && cargo sqlx prepare --check -- --all-targets
 
 # Regenerate the committed OpenAPI spec (api/openapi.json) from the code.
 # Run after changing any route or DTO. The frontend API types are generated
@@ -87,7 +102,7 @@ new-migration name:
 # ── Quality ───────────────────────────────────────────────────────────────
 
 # Everything CI runs. Run this before saying work is done.
-check: fmt-check lint lint-workflows openapi-check test
+check: fmt-check lint lint-workflows openapi-check sqlx-check test
 
 # Format all code.
 fmt:

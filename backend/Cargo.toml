@@ -36,9 +36,11 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+aws-sdk-s3 = { version = "1.168.0", default-features = false, features = ["rt-tokio", "default-https-client", "behavior-version-latest"] }
 axum = { version = "0.8.9", features = ["macros"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["serde", "clock", "std"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "uuid", "chrono"] }
@@ -57,4 +59,18 @@ validator = { version = "0.21.0", features = ["derive"] }
 [dev-dependencies]
 bytes = "1.12.2"
 http-body-util = "0.1.5"
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls"] }
 tower = { version = "0.5.3", features = ["util"] }
+
+# Image decoding, resizing and encoding are 10–50× slower without
+# optimizations, which makes tests and local uploads crawl. Optimizing just
+# these crates in dev builds costs little compile time. Our own code stays
+# unoptimized for fast rebuilds and good debugging.
+[profile.dev.package]
+image = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+gif = { opt-level = 3 }
+moxcms = { opt-level = 3 }

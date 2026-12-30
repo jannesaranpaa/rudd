@@ -206,17 +206,33 @@ and OAuth can be added later as new credential kinds without touching
 
 ### 3.7 Images
 
-Images are uploaded **through the API** as multipart. The backend validates
-the type and size (≤ 15 MB), decodes the image, applies EXIF orientation,
-re-encodes it (which drops all EXIF/GPS data), and produces a `thumb` (~400px)
-and a `display` (~1600px) size.
+Images are uploaded **through the API** as multipart. `core::imaging`
+processes each upload:
 
-- **Catalog images** (products, brands) go to a public-read prefix and are
-  served through the CDN.
-- **User images** (photos, avatars) go to a private prefix. The API returns
-  short-lived presigned GET URLs, but only after the visibility check passes.
-- `images(id, owner_id, kind, storage_key, width, height, created_at)` is
-  referenced from products, variants, photos and profiles.
+1. It checks the size (≤ 15 MB).
+2. It sniffs the format from the bytes (JPEG, PNG, WebP or GIF).
+3. It decodes with dimension and memory limits, as a guard against
+   decompression bombs.
+4. It applies EXIF orientation to the pixels.
+5. It re-encodes a `thumb` (≤ 400 px) and a `display` (≤ 1600 px) version.
+
+Re-encoding drops **all** metadata, including EXIF and GPS. Opaque images
+become JPEG, and images with transparency become PNG. **Originals are never
+stored**, because keeping them would keep the metadata.
+
+- **Catalog images** (products, brands) are stored under `catalog/`, which a
+  bucket policy makes publicly readable. They're served through the CDN, with
+  immutable caching.
+- **User images** (photos, avatars) are stored under `user/`, which is
+  private. The API returns presigned GET URLs that expire after 15 minutes,
+  and only after the visibility check passes.
+- `images(id, owner_id, area, format, width, height, thumb_width,
+  thumb_height, created_at)` is owned by the `media` domain and referenced
+  from products, variants, photos and profiles.
+  - Storage keys are derived, not stored: `{area}/{id}/{thumb|display}.{ext}`.
+  - Rows and files can't share a transaction. Files are written before the
+    row, and the row is deleted before the files, so a failure can only
+    leave an unreferenced file behind, never a broken row.
 
 ### 3.8 Open Beauty Facts
 
@@ -516,7 +532,7 @@ visibility (§6.2).
 
 ### 6.3 GDPR
 - **Export**: `GET /api/v1/account/export` returns a zip with JSON of all the
-  user's data and their original photos.
+  user's data and their photos (display size; originals are never stored).
 - **Deletion**:
   - Hard-deletes the user's own data: collection, usage, looks, photos (and S3
     objects), comments, reviews, friendships and sessions.
