@@ -13,6 +13,7 @@ import js from "@eslint/js";
 import react from "@eslint-react/eslint-plugin";
 import jsxA11y from "eslint-plugin-jsx-a11y-x";
 import reactHooks from "eslint-plugin-react-hooks";
+import storybook from "eslint-plugin-storybook";
 import { defineConfig, globalIgnores } from "eslint/config";
 import globals from "globals";
 import tseslint from "typescript-eslint";
@@ -53,11 +54,14 @@ export default defineConfig(
     },
   },
   {
-    // Tests may use literal text: they assert on what users see, and the
-    // test names describe behavior to developers.
-    files: ["**/*.test.{ts,tsx}", "src/test/**"],
+    // Tests and stories may use literal text. Tests assert on what users
+    // see and are named for developers. Stories hold sample data (product
+    // names, prices) and token labels for reviewing components, while the
+    // components themselves still get their UI text from messages.
+    files: ["**/*.test.{ts,tsx}", "src/test/**", "**/*.stories.{ts,tsx}"],
     rules: { "no-restricted-syntax": "off" },
   },
+  ...storybook.configs["flat/recommended"],
   {
     // Plain JS tool configs aren't part of the TS project.
     files: ["*.js"],
