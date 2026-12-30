@@ -229,6 +229,26 @@ infra-bootstrap *args:
     set -a; . ./.env.prod; set +a
     terraform -chdir=infra/bootstrap {{ args }}
 
+# The release workflow reads its key and settings from the GitHub
+# `production` environment. Run this once after `just infra apply`, and
+# again after rotating the CI key. Secret values are piped straight from
+# Terraform to GitHub and never printed.
+#
+# Copy the release key and settings from Terraform to GitHub.
+release-setup:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+    gh api --silent -X PUT "repos/$repo/environments/production"
+    creds=$(just infra output -json ci_credentials)
+    jq -r .access_key <<<"$creds" | gh secret set SCW_ACCESS_KEY --env production
+    jq -r .secret_key <<<"$creds" | gh secret set SCW_SECRET_KEY --env production
+    jq -r .database_url <<<"$creds" | gh secret set RUDD_DATABASE_URL --env production
+    just infra output -json release_settings \
+        | jq -r 'to_entries[] | "\(.key)=\(.value)"' \
+        | gh variable set --env production -f /dev/stdin
+    gh variable list --env production
+
 # Format and validate the Terraform code without credentials (CI runs this).
 infra-check:
     #!/usr/bin/env bash
