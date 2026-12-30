@@ -179,6 +179,43 @@ impl fmt::Debug for StorageConfig {
     }
 }
 
+/// What `rudd migrate` needs: the database and nothing else.
+///
+/// The release workflow runs migrations from CI, which has database access
+/// but none of the server's storage keys. Requiring the full [`Config`]
+/// there would mean passing placeholder S3 settings just to get past
+/// validation.
+pub struct MigrateConfig {
+    /// Postgres connection string.
+    pub database_url: String,
+    /// Log output format, as for the server.
+    pub log_format: LogFormat,
+}
+
+impl MigrateConfig {
+    /// Builds the migration configuration from the process environment.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// Builds the migration configuration from any key → value lookup.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        Ok(Self {
+            database_url: required(&lookup, "DATABASE_URL")?,
+            log_format: parse_or(&lookup, "RUDD_LOG_FORMAT", "pretty")?,
+        })
+    }
+}
+
+impl fmt::Debug for MigrateConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MigrateConfig")
+            .field("database_url", &"<redacted>")
+            .field("log_format", &self.log_format)
+            .finish()
+    }
+}
+
 impl FromStr for LogFormat {
     type Err = String;
 
@@ -261,6 +298,23 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_lookup(|k| vars.get(k).cloned())
+    }
+
+    #[test]
+    fn migrations_need_only_the_database() {
+        let lookup = |k: &str| (k == "DATABASE_URL").then(|| "postgres://u:p@h/db".to_owned());
+        let c = MigrateConfig::from_lookup(lookup).unwrap();
+        assert_eq!(c.database_url, "postgres://u:p@h/db");
+        assert_eq!(c.log_format, LogFormat::Pretty);
+        assert!(
+            !format!("{c:?}").contains("u:p"),
+            "the URL holds a password"
+        );
+
+        assert_eq!(
+            MigrateConfig::from_lookup(|_| None).unwrap_err(),
+            ConfigError::Missing("DATABASE_URL")
+        );
     }
 
     /// The variables every config needs. Tests add or override on top.

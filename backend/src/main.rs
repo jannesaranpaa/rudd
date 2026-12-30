@@ -34,16 +34,25 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    if migrate {
+        return run_migrations().await;
+    }
+
     let config = core::config::Config::from_env().context("invalid configuration")?;
     core::telemetry::init(config.log_format);
     let db = core::db::pool(&config).context("invalid DATABASE_URL")?;
-
-    if migrate {
-        core::db::migrate(&db).await.context("migrations failed")?;
-        tracing::info!("migrations are up to date");
-        return Ok(());
-    }
     serve(config, db).await
+}
+
+/// Applies pending migrations and exits. It needs only `DATABASE_URL`, so
+/// the release workflow can run it without the server's storage keys.
+async fn run_migrations() -> anyhow::Result<()> {
+    let config = core::config::MigrateConfig::from_env().context("invalid configuration")?;
+    core::telemetry::init(config.log_format);
+    let db = core::db::pool_for(&config.database_url, 1).context("invalid DATABASE_URL")?;
+    core::db::migrate(&db).await.context("migrations failed")?;
+    tracing::info!("migrations are up to date");
+    Ok(())
 }
 
 /// Serves the API until a shutdown signal arrives.
