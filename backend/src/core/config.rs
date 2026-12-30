@@ -24,6 +24,11 @@
 //! | `S3_BUCKET` | *(required)* | Bucket for all images (catalog and user prefixes) |
 //! | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | *(required)* | S3 credentials |
 //! | `S3_PUBLIC_BASE_URL` | *(required)* | Public URL of the bucket root for catalog images, e.g. `https://images.rudd.jssa.fi` |
+//! | `RUDD_MAIL_FROM` | `Rudd <noreply@localhost>` | Sender of every email, e.g. `Rudd <noreply@mail.rudd.jssa.fi>` |
+//! | `SMTP_HOST` | – | SMTP server for outgoing email. Unset: emails are only logged, never sent |
+//! | `SMTP_PORT` | `587` | SMTP port |
+//! | `SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit TLS, e.g. port 465), or `none` (local Mailpit only) |
+//! | `SMTP_USERNAME` / `SMTP_PASSWORD` | – | SMTP credentials, if the server needs them |
 //!
 //! Log *levels* are controlled with the standard `RUST_LOG` variable (see
 //! [`crate::core::telemetry`]).
@@ -52,6 +57,44 @@ pub struct Config {
     pub request_timeout: Duration,
     /// Object storage for images.
     pub storage: StorageConfig,
+    /// Outgoing email.
+    pub mail: MailConfig,
+}
+
+/// How email is sent (see [`crate::core::mail`]).
+#[derive(Clone)]
+pub struct MailConfig {
+    /// The `From` of every email, e.g. `Rudd <noreply@mail.rudd.jssa.fi>`.
+    pub from: String,
+    /// The SMTP server. `None` logs emails instead of sending them, which
+    /// is enough for running the API without a mail server.
+    pub smtp: Option<SmtpConfig>,
+}
+
+/// An SMTP server.
+#[derive(Clone)]
+pub struct SmtpConfig {
+    /// Host name.
+    pub host: String,
+    /// Port.
+    pub port: u16,
+    /// How the connection is encrypted.
+    pub tls: SmtpTls,
+    /// User name, if the server requires authentication.
+    pub username: Option<String>,
+    /// Password. Left out of [`Debug`] output.
+    pub password: Option<String>,
+}
+
+/// How the SMTP connection is encrypted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// Plain connection, upgraded with STARTTLS (required). Port 587.
+    StartTls,
+    /// TLS from the first byte. Port 465.
+    Tls,
+    /// No encryption. Only for a local test server such as Mailpit.
+    None,
 }
 
 /// Where and how images are stored (see [`crate::core::storage`]).
@@ -136,6 +179,21 @@ impl Config {
                 .to_owned(),
         };
 
+        let smtp = match lookup("SMTP_HOST").filter(|host| !host.is_empty()) {
+            None => None,
+            Some(host) => Some(SmtpConfig {
+                host,
+                port: parse_or(&lookup, "SMTP_PORT", "587")?,
+                tls: parse_or(&lookup, "SMTP_TLS", "starttls")?,
+                username: lookup("SMTP_USERNAME").filter(|v| !v.is_empty()),
+                password: lookup("SMTP_PASSWORD").filter(|v| !v.is_empty()),
+            }),
+        };
+        let mail = MailConfig {
+            from: lookup("RUDD_MAIL_FROM").unwrap_or_else(|| "Rudd <noreply@localhost>".to_owned()),
+            smtp,
+        };
+
         Ok(Self {
             bind_addr,
             database_url,
@@ -148,6 +206,7 @@ impl Config {
                 "30",
             )?),
             storage,
+            mail,
         })
     }
 }
@@ -162,6 +221,7 @@ impl fmt::Debug for Config {
             .field("log_format", &self.log_format)
             .field("request_timeout", &self.request_timeout)
             .field("storage", &self.storage)
+            .field("mail", &self.mail)
             .finish()
     }
 }
@@ -213,6 +273,42 @@ impl fmt::Debug for MigrateConfig {
             .field("database_url", &"<redacted>")
             .field("log_format", &self.log_format)
             .finish()
+    }
+}
+
+impl fmt::Debug for MailConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let smtp = self.smtp.as_ref().map(|smtp| {
+            format!(
+                "{}:{} ({:?}, user {:?}, password {})",
+                smtp.host,
+                smtp.port,
+                smtp.tls,
+                smtp.username,
+                if smtp.password.is_some() {
+                    "<redacted>"
+                } else {
+                    "none"
+                },
+            )
+        });
+        f.debug_struct("MailConfig")
+            .field("from", &self.from)
+            .field("smtp", &smtp)
+            .finish()
+    }
+}
+
+impl FromStr for SmtpTls {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "starttls" => Ok(Self::StartTls),
+            "tls" => Ok(Self::Tls),
+            "none" => Ok(Self::None),
+            _ => Err("expected `starttls`, `tls` or `none`".to_owned()),
+        }
     }
 }
 
@@ -298,6 +394,37 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_lookup(|k| vars.get(k).cloned())
+    }
+
+    #[test]
+    fn email_is_only_logged_without_an_smtp_host() {
+        let c = config(&with(&[])).unwrap();
+        assert!(c.mail.smtp.is_none());
+        assert_eq!(c.mail.from, "Rudd <noreply@localhost>");
+    }
+
+    #[test]
+    fn smtp_settings_are_parsed_and_the_password_is_redacted() {
+        let c = config(&with(&[
+            ("SMTP_HOST", "smtp.tem.scw.cloud"),
+            ("SMTP_PORT", "465"),
+            ("SMTP_TLS", "tls"),
+            ("SMTP_USERNAME", "project"),
+            ("SMTP_PASSWORD", "very-secret"),
+        ]))
+        .unwrap();
+        let smtp = c.mail.smtp.as_ref().unwrap();
+        assert_eq!((smtp.port, smtp.tls), (465, SmtpTls::Tls));
+        assert!(!format!("{c:?}").contains("very-secret"));
+
+        let err = config(&with(&[("SMTP_HOST", "h"), ("SMTP_TLS", "maybe")])).unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                name: "SMTP_TLS",
+                ..
+            }
+        ));
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub mod health;
 pub mod http;
 pub mod id;
 pub mod imaging;
+pub mod mail;
 pub mod openapi;
 pub mod pagination;
 pub mod storage;
