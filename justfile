@@ -159,12 +159,31 @@ lint-frontend:
 lint-workflows:
     docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
-# Run all tests.
-test: test-backend test-frontend
+# Run all tests except e2e (which needs the full stack; run `just e2e`).
+test: test-backend test-frontend test-stories
 
 # Run frontend unit and component tests (Vitest).
 test-frontend:
     cd {{ frontend }} && pnpm -s test
+
+# Run component stories as tests in Chromium (both themes and languages,
+# with accessibility checks).
+test-stories:
+    cd {{ frontend }} && pnpm -s test:stories
+
+# Open Storybook at http://localhost:6006.
+storybook:
+    cd {{ frontend }} && pnpm -s storybook
+
+# End-to-end tests against the full stack (needs `just up`). Playwright
+# starts the API on :8081 against its own `rudd_e2e` database and a
+# production build of the app on :4173, so it can run alongside `just dev`.
+# Extra arguments go to Playwright, e.g. `just e2e --project mobile --ui`.
+e2e *args:
+    docker compose exec -T postgres psql -U "$POSTGRES_USER" -d postgres -tc \
+        "SELECT 1 FROM pg_database WHERE datname = 'rudd_e2e'" | grep -q 1 \
+        || docker compose exec -T postgres createdb -U "$POSTGRES_USER" rudd_e2e
+    cd {{ frontend }} && pnpm exec playwright test {{ args }}
 
 # Production build of the web app into frontend/dist.
 build-frontend:
