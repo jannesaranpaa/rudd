@@ -95,7 +95,10 @@ jobs:
         env:
           NAMESPACE_ID: ${{ vars.RUDD_CONTAINER_NAMESPACE_ID }}
         run: |
-          id=$(scw container container list namespace-id="$NAMESPACE_ID" name=api -o json | jq -r '.[0].id // empty')
+          # Filter by name in jq: the API refuses name filters shorter than
+          # 4 characters, and "api" is 3.
+          id=$(scw container container list namespace-id="$NAMESPACE_ID" -o json \
+            | jq -r '.[] | select(.name == "api") | .id')
           if [[ -z "$id" ]]; then
             echo "::error::There's no API container yet. On the first release, create it from the image this run just pushed: just infra apply -var api_initial_image_tag=$TAG. Then re-run this job (docs/deployment.md §5)."
             exit 1
