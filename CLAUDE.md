@@ -97,9 +97,15 @@ Run `just check` before you say work is done.
 - **Data access**: components read through `useLiveQuery` on TanStack DB
   collections and write through collection mutations, which are optimistic.
   Never call `fetch` in a component. The API client comes from
-  `src/lib/api`, and its types are generated.
-- Every mutation ends in feedback: a toast or inline text for success and for
-  failure. Error codes map to messages through `error_<code>` keys.
+  `src/lib/api` (`api` + `unwrap`), and its types are generated from
+  `api/openapi.json` by `just openapi`. Never edit `schema.d.ts`.
+- Every failed call is an `ApiError` (including offline: `code: "network"`,
+  `status: 0`). Turn it into text with `errorMessageKeys` (`error_<code>`,
+  then `error_status_<status>`, then `error_unknown`). Put validation errors
+  on form fields with `fieldErrors`.
+- Every mutation ends in feedback through `notify` (`src/lib/notify`):
+  success and failure, with translated text that says what happened and,
+  for failures, what to do.
 - **Components**:
   - Build on Radix Primitives and reuse `components/ui` before writing new
     components.

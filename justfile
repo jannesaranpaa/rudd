@@ -85,13 +85,18 @@ sqlx-prepare: migrate
 sqlx-check:
     cd {{ backend }} && cargo sqlx prepare --check -- --all-targets
 
-# Regenerate the committed OpenAPI spec (api/openapi.json) from the code.
-# Run after changing any route or DTO. The frontend API types are generated
-# from this file (added in #9).
+# Regenerate the committed OpenAPI spec (api/openapi.json) from the code,
+# then the frontend's API types from the spec. Run after changing any route
+# or DTO, and commit both files.
 openapi:
     mkdir -p api
     cd {{ backend }} && cargo run --quiet -- openapi > ../api/openapi.json
     @echo "wrote api/openapi.json"
+    @just api-types
+
+# Regenerate frontend/src/lib/api/schema.d.ts from api/openapi.json.
+api-types:
+    cd {{ frontend }} && pnpm -s api-types
 
 # Fail if api/openapi.json is out of date with the code (CI runs this).
 openapi-check:
