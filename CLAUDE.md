@@ -91,7 +91,10 @@ Run `just check` before you say work is done.
 - **No hardcoded user-visible strings.** Use Paraglide messages, and add every
   key to **both** `messages/en.json` and `messages/fi.json`. This covers
   `aria-label`, `title`, `alt` and placeholders too. Write the Finnish
-  yourself; the owner reviews translations in bulk.
+  yourself; the owner reviews translations in bulk. Import messages as
+  `import { m } from "~/paraglide/messages"`. `pnpm i18n:check` (part of
+  `just lint`) verifies both files match. Name error messages
+  `error_<code with dots as _>` so `translateError` finds them.
 - Format all dates, numbers and currencies with the `Intl` helpers in
   `src/lib/i18n`. Never build them by hand.
 - **Data access**: components read through `useLiveQuery` on TanStack DB
