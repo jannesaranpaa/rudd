@@ -395,7 +395,7 @@ constants in config.
 | Build          | Vite, TypeScript 6 (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), pnpm |
 | Routing        | TanStack Router, file-based, typed search params |
 | Server state   | TanStack Query + TanStack DB (query collections) |
-| Persistence    | IndexedDB (TanStack Query persister, or DB persistence if available) |
+| Persistence    | TanStack Query persister → IndexedDB (idb-keyval). TanStack DB's SQLite/OPFS persistence was evaluated and deferred until offline writes (see §5.2) |
 | Forms          | TanStack Form + zod schemas |
 | Tables/lists   | TanStack Table (collection and catalog lists, sorting and filtering) |
 | API client     | `openapi-typescript` → `schema.d.ts`, `openapi-fetch` client |
@@ -432,11 +432,29 @@ component ── useLiveQuery(collection) ──► TanStack DB collection ◄�
 - Components read **only** through live queries on collections, and write
   **only** through collection mutations or a small number of explicit actions
   (search, OBF import, image upload). Components never call `fetch` directly.
-- The cache in IndexedDB is restored on load. When the user logs out, it is
-  wiped.
-- **Version conflicts**: a `409 *.version_conflict` opens a dialog that shows
-  what changed and offers *Overwrite* or *Use theirs*. *Overwrite* re-sends
-  with `force: true`.
+- **Persistence**: query collections are fed by TanStack Query, so persisting
+  Query's cache is enough. `PersistQueryClientProvider` restores it from
+  IndexedDB before queries run, and collections show the previous visit's
+  rows immediately while they refetch (`lib/db/persistence.ts`).
+  - Only queries marked `meta.persist` (every synced collection) are stored.
+  - Entries expire after 7 days, and `CACHE_VERSION` invalidates them.
+  - `wipeLocalData()` empties collections, memory and disk on logout.
+  - TanStack DB's own SQLite-in-OPFS persistence was evaluated in #10 and
+    not chosen. It adds wasm SQLite and multi-tab leader election, and it's
+    a release candidate. It's the natural base for the offline write queue
+    in the backlog.
+- **Collections**: features declare server data with
+  `createSyncedCollection({ id, fetchAll, getKey, create?, update?, remove? })`
+  (`lib/db/collection.ts`). Writes apply immediately. The server's returned
+  row then replaces the optimistic one, and a failed call is rolled back
+  automatically by TanStack DB.
+- **Feedback**: `withFeedback(tx, { success, onConflict })` reports every
+  outcome: a success toast after the server confirms, or an error toast with
+  the translated message and request id (`lib/db/feedback.ts`).
+- **Version conflicts**: with `onConflict`, a `409 *.version_conflict` opens
+  the conflict dialog instead of a toast (`lib/db/conflicts.ts`, with the
+  dialog built alongside the product editor). It offers *Overwrite*, which
+  re-sends with `force: true`, or *Keep theirs*.
 
 ### 5.3 Feedback rules
 
