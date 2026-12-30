@@ -36,7 +36,13 @@
 //! documents its domain-specific codes (e.g. `products.version_conflict`) in
 //! its own description.
 
-use utoipa::{OpenApi, ToResponse, openapi::OpenApi as Spec};
+use utoipa::{
+    Modify, OpenApi, ToResponse,
+    openapi::{
+        OpenApi as Spec,
+        security::{ApiKey, ApiKeyValue, SecurityScheme},
+    },
+};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::core::error::{ErrorBody, FieldError};
@@ -78,13 +84,40 @@ pub fn to_pretty_json(spec: &Spec) -> String {
     ),
     tags(
         (name = "health", description = "Operational probes for the platform and for monitoring."),
+        (name = "auth", description = "Accounts and sessions: register, verify the email address, \
+            sign in and out. A session is the `rudd_session` cookie, which the API sets and the \
+            browser sends back. Requests that change something must come from the web app's \
+            origin (`403 cross_origin_request` otherwise)."),
     ),
     components(
         schemas(ErrorBody, FieldError),
-        responses(BadRequest, Unauthorized, Forbidden, NotFound, Conflict, ValidationFailed, Internal),
+        responses(BadRequest, Unauthorized, Forbidden, NotFound, Conflict, ValidationFailed, TooManyRequests, Internal),
     ),
+    modifiers(&SessionCookie),
 )]
 struct ApiDoc;
+
+/// Name of the session security scheme. Paths that need a signed-in user
+/// declare `security(("session" = []))`.
+pub const SESSION_SCHEME: &str = "session";
+
+/// Declares the `rudd_session` cookie as the API's security scheme.
+struct SessionCookie;
+
+impl Modify for SessionCookie {
+    fn modify(&self, spec: &mut Spec) {
+        let components = spec.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            SESSION_SCHEME,
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                "rudd_session",
+                "The session cookie, set by `POST /api/v1/auth/login` and \
+                 `POST /api/v1/auth/verify-email`. HttpOnly, so the browser sends it, \
+                 not page scripts.",
+            ))),
+        );
+    }
+}
 
 /// `400`: the request couldn't be understood.
 #[derive(ToResponse)]
@@ -101,7 +134,10 @@ pub struct Unauthorized(pub ErrorBody);
 
 /// `403`: signed in, but not allowed.
 #[derive(ToResponse)]
-#[response(description = "Signed in, but not allowed to do this. Code is domain-specific.")]
+#[response(
+    description = "Not allowed. Codes: `cross_origin_request` for a state-changing request \
+                   from another site, or a domain-specific code."
+)]
 pub struct Forbidden(pub ErrorBody);
 
 /// `404`: missing or hidden.
@@ -127,6 +163,15 @@ pub struct Conflict(pub ErrorBody);
                    `details.fields: FieldError[]`."
 )]
 pub struct ValidationFailed(pub ErrorBody);
+
+/// `429`: slow down.
+#[derive(ToResponse)]
+#[response(
+    description = "Too many requests in a short time. Code: `too_many_requests`. \
+                   `Retry-After` says how many seconds to wait.",
+    headers(("Retry-After" = u64, description = "Seconds until another request is allowed."))
+)]
+pub struct TooManyRequests(pub ErrorBody);
 
 /// `500`: our fault.
 #[derive(ToResponse)]

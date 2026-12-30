@@ -22,7 +22,7 @@ use utoipa_swagger_ui::SwaggerUi;
 pub mod core;
 pub mod domains;
 
-use crate::core::{config::Config, error::AppError, storage::Storage};
+use crate::core::{config::Config, error::AppError, mail::Mailer, storage::Storage};
 
 /// State shared by every handler. It's cheap to clone: the pool is reference
 /// counted internally and the config sits behind an [`Arc`].
@@ -34,17 +34,21 @@ pub struct AppState {
     pub db: PgPool,
     /// Object storage for images.
     pub storage: Storage,
+    /// Outgoing email.
+    pub mailer: Mailer,
 }
 
 impl AppState {
-    /// Bundles configuration, pool and storage client into shared state.
-    /// Building the storage client doesn't touch the network.
-    pub fn new(config: Config, db: PgPool) -> Self {
+    /// Bundles configuration, pool, mailer and storage client into shared
+    /// state. Building the storage client doesn't touch the network. The
+    /// mailer is passed in, so tests can use [`Mailer::memory`].
+    pub fn new(config: Config, db: PgPool, mailer: Mailer) -> Self {
         let storage = Storage::new(&config.storage);
         Self {
             config: Arc::new(config),
             db,
             storage,
+            mailer,
         }
     }
 }
@@ -55,7 +59,10 @@ impl AppState {
 /// nested under `/api/v1` here as they arrive. Operational routes
 /// (health probes) live at the root.
 pub fn routes() -> OpenApiRouter<AppState> {
-    core::openapi::base_router().merge(core::health::router())
+    let api = OpenApiRouter::new().nest("/auth", domains::auth::router());
+    core::openapi::base_router()
+        .merge(core::health::router())
+        .nest("/api/v1", api)
 }
 
 /// The OpenAPI spec of the whole API, built from [`routes`] without starting

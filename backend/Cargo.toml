@@ -36,19 +36,25 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+argon2 = "0.6.0"
 aws-sdk-s3 = { version = "1.168.0", default-features = false, features = ["rt-tokio", "default-https-client", "behavior-version-latest"] }
 axum = { version = "0.8.9", features = ["macros"] }
+axum-extra = { version = "0.12.7", features = ["cookie"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.46", default-features = false, features = ["serde", "clock", "std"] }
+cookie = "0.18.4"
+getrandom = "0.4.4"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 lettre = { version = "0.11.27", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "uuid", "chrono"] }
 thiserror = "2.0.27"
 tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "signal", "net"] }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["cors", "trace", "request-id", "compression-gzip", "compression-br", "timeout", "catch-panic", "util", "csrf"] }
+tower_governor = { version = "0.8.0", default-features = false, features = ["axum"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "chrono"] }
@@ -63,11 +69,13 @@ http-body-util = "0.1.5"
 reqwest = { version = "0.13.6", default-features = false, features = ["rustls"] }
 tower = { version = "0.5.3", features = ["util"] }
 
-# Image decoding, resizing and encoding are 10–50× slower without
-# optimizations, which makes tests and local uploads crawl. Optimizing just
-# these crates in dev builds costs little compile time. Our own code stays
-# unoptimized for fast rebuilds and good debugging.
+# Image decoding, resizing and encoding, and password hashing, are 10–50×
+# slower without optimizations, which makes tests and local uploads crawl.
+# Optimizing just these crates in dev builds costs little compile time. Our
+# own code stays unoptimized for fast rebuilds and good debugging.
 [profile.dev.package]
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }
 image = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }
 png = { opt-level = 3 }

@@ -87,7 +87,8 @@ async fn catalog_images_are_stored_and_publicly_readable(db: PgPool) {
 #[sqlx::test(migrator = "rudd::core::db::MIGRATOR")]
 async fn user_images_are_private_except_through_presigned_urls(db: PgPool) {
     let app = app(db).await;
-    let owner = uuid::Uuid::now_v7();
+    let (user, _) = common::factories::user(&app, "jane@example.com").await;
+    let owner = user.id;
     let image = service::store(&app.state, Some(owner), Area::User, photo())
         .await
         .unwrap();

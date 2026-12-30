@@ -132,6 +132,12 @@ impl AppError {
         Self::new(StatusCode::CONFLICT, code)
     }
 
+    /// `429`: too many requests in a short time. Rate-limited endpoints add
+    /// `Retry-After`.
+    pub fn too_many_requests() -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests")
+    }
+
     /// `422`: the body parsed, but some fields are invalid.
     pub fn validation(fields: Vec<FieldError>) -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed")
