@@ -71,13 +71,13 @@ jobs:
         with:
           workspaces: backend
       - name: Format
-        run: just fmt-check
+        run: just fmt-check-backend
       # `sqlx::query!` checks queries against the live schema at compile
       # time, so migrate before anything compiles.
       - name: Migrate database
         run: just migrate
       - name: Clippy
-        run: just lint
+        run: just lint-backend
       - name: OpenAPI spec is up to date
         run: just openapi-check
       - name: sqlx offline metadata is up to date

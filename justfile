@@ -116,6 +116,10 @@ new-migration name:
 # ── Quality ───────────────────────────────────────────────────────────────
 
 # Everything CI runs. Run this before saying work is done.
+#
+# CI's backend and frontend jobs each install only their own toolchain, so
+# they call the per-half recipes (`*-backend`, `*-frontend`), never the
+# combined ones. A combined recipe in a CI job fails with "command not found".
 check: fmt-check lint lint-workflows openapi-check sqlx-check test
 
 # Format all code.
@@ -124,8 +128,14 @@ fmt:
     cd {{ frontend }} && pnpm -s format
 
 # Verify formatting without changing files.
-fmt-check:
+fmt-check: fmt-check-backend fmt-check-frontend
+
+# Verify Rust formatting.
+fmt-check-backend:
     cd {{ backend }} && cargo fmt --check
+
+# Verify frontend formatting (Prettier).
+fmt-check-frontend:
     cd {{ frontend }} && pnpm -s format:check
 
 # Lint and type-check all code (warnings are errors).
