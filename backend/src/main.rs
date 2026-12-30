@@ -63,8 +63,12 @@ async fn serve(config: core::config::Config, db: PgPool) -> anyhow::Result<()> {
         .with_context(|| format!("failed to bind {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, "listening");
 
-    let state = AppState::new(config, db.clone());
-    axum::serve(listener, app(state))
+    let mailer = core::mail::Mailer::from_config(&config.mail).context("invalid email settings")?;
+    let state = AppState::new(config, db.clone(), mailer);
+    // The peer address is the fallback key for rate limiting
+    // (`domains::auth::rate_limit`).
+    let app = app(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
         .context("server error")?;

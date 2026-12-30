@@ -138,7 +138,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    # The full stack: Postgres and S3 like `just up`, the API built from
+    # The full stack: Postgres, S3 and Mailpit like `just up`, the API built from
     # this commit, and a production build of the web app. Playwright starts
     # the API and the app itself (frontend/playwright.config.ts).
     services:
@@ -160,6 +160,11 @@ jobs:
           RUSTFS_ACCESS_KEY: rudd
           RUSTFS_SECRET_KEY: rudd-dev-secret
         ports: ["9000:9000"]
+      # Receives the API's emails. Tests read verification links from its
+      # API on :8025, like `just up` locally.
+      mailpit:
+        image: axllent/mailpit:v1.35
+        ports: ["1025:1025", "8025:8025"]
     env:
       E2E_DATABASE_URL: postgres://rudd:rudd@localhost:5432/rudd_e2e
       S3_ENDPOINT: http://localhost:9000

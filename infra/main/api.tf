@@ -75,12 +75,20 @@ resource "scaleway_container" "api" {
     S3_REGION               = var.region
     S3_BUCKET               = scaleway_object_bucket.images.name
     S3_PUBLIC_BASE_URL      = "https://images.${var.domain}"
+    # Transactional Email over implicit TLS. The user is the project; the
+    # password is the API key's secret (its policy allows SMTP sending).
+    RUDD_MAIL_FROM = "Rudd <noreply@${var.mail_domain}>"
+    SMTP_HOST      = scaleway_tem_domain.main.smtp_host
+    SMTP_PORT      = tostring(scaleway_tem_domain.main.smtps_port)
+    SMTP_TLS       = "tls"
+    SMTP_USERNAME  = scaleway_tem_domain.main.smtps_auth_user
   }
 
   secret_environment_variables = {
     DATABASE_URL  = local.database_url
     S3_ACCESS_KEY = scaleway_iam_api_key.api.access_key
     S3_SECRET_KEY = scaleway_iam_api_key.api.secret_key
+    SMTP_PASSWORD = scaleway_iam_api_key.api.secret_key
   }
 
   lifecycle {

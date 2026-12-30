@@ -4,6 +4,134 @@
  */
 
 export interface paths {
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in
+         * @description Checks the email and password, signs the user in (sets the `rudd_session` cookie) and returns them.
+         *
+         *     Error codes:
+         *     - `auth.invalid_credentials` (401): wrong email or password. Deliberately the same for an unknown address.
+         *     - `auth.email_not_verified` (403): the password is right, but the address was never verified. Resend the link with `POST /auth/resend-verification`.
+         */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out
+         * @description Ends the current session and clears the cookie. Succeeds even without a session, since the result is the same: signed out.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current user
+         * @description Who the session cookie belongs to. `401 unauthorized` when signed out, which is how the app finds out.
+         */
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register
+         * @description Creates an account and emails a link that verifies the address and signs the user in. The account can't sign in before that.
+         *
+         *     The answer is the same for an address that already has an account, so this can't be used to find out who has one. The owner of such an address gets an email saying so instead. Registering an address that was never verified replaces its password, and only the newest link works.
+         */
+        post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/resend-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend the verification email
+         * @description Emails a new verification link if the address has an account that isn't verified yet. Earlier links stop working. Answers the same in every case.
+         */
+        post: operations["resend_verification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify the email address
+         * @description Uses the token from the verification link. Marks the address verified, signs the user in (sets the `rudd_session` cookie) and returns them. A token works once, for 24 hours.
+         *
+         *     Error code: `auth.invalid_token` (400) for an unknown, used or expired token.
+         */
+        post: operations["verify_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -90,6 +218,31 @@ export interface components {
              */
             path: string;
         };
+        /**
+         * @description A language the app writes emails in.
+         * @enum {string}
+         */
+        Locale: "en" | "fi";
+        /** @description `POST /auth/login`. */
+        LoginRequest: {
+            /** @description Email address. */
+            email: string;
+            /** @description Password. */
+            password: string;
+        };
+        /** @description The signed-in user. */
+        MeDto: {
+            /**
+             * @description The address the user signs in with.
+             * @example jane@example.com
+             */
+            email: string;
+            /**
+             * Format: uuid
+             * @description The user's id.
+             */
+            id: string;
+        };
         /** @description Body of both probe responses. */
         ProbeStatus: {
             /**
@@ -97,6 +250,30 @@ export interface components {
              * @example ok
              */
             status: string;
+        };
+        /** @description `POST /auth/register`. */
+        RegisterRequest: {
+            /**
+             * @description The address to sign in with. A verification link is sent to it.
+             * @example jane@example.com
+             */
+            email: string;
+            /** @description The language of the email. Defaults to English. */
+            locale?: components["schemas"]["Locale"];
+            /** @description At least 10 characters. */
+            password: string;
+        };
+        /** @description `POST /auth/resend-verification`. */
+        ResendVerificationRequest: {
+            /** @description The address the account was registered with. */
+            email: string;
+            /** @description The language of the email. Defaults to English. */
+            locale?: components["schemas"]["Locale"];
+        };
+        /** @description `POST /auth/verify-email`. */
+        VerifyEmailRequest: {
+            /** @description The `token` from the link in the verification email. */
+            token: string;
         };
     };
     responses: {
@@ -118,7 +295,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorBody"];
             };
         };
-        /** @description Signed in, but not allowed to do this. Code is domain-specific. */
+        /** @description Not allowed. Codes: `cross_origin_request` for a state-changing request from another site, or a domain-specific code. */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -139,6 +316,17 @@ export interface components {
         /** @description The resource doesn't exist, or the caller may not see it. Codes: `not_found`, `route_not_found`, or a domain-specific code. */
         NotFound: {
             headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
+        /** @description Too many requests in a short time. Code: `too_many_requests`. `Retry-After` says how many seconds to wait. */
+        TooManyRequests: {
+            headers: {
+                /** @description Seconds until another request is allowed. */
+                "Retry-After"?: number;
                 [name: string]: unknown;
             };
             content: {
@@ -171,6 +359,164 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    /** @description The `rudd_session` cookie. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeDto"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    /** @description Clears the `rudd_session` cookie. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeDto"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Done. Check your email. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    resend_verification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description Done. Check your email. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    verify_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Verified and signed in. */
+            200: {
+                headers: {
+                    /** @description The `rudd_session` cookie. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["Internal"];
+        };
+    };
     liveness: {
         parameters: {
             query?: never;

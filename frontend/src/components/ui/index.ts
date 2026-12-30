@@ -14,6 +14,7 @@ export { Field, type FieldProps, useFieldControl } from "./Field";
 export { IconButton, type IconButtonProps } from "./IconButton";
 export { Input, type InputProps } from "./Input";
 export { ListRow, type ListRowProps } from "./ListRow";
+export { PasswordInput, type PasswordInputProps } from "./PasswordInput";
 export { Popover, type PopoverProps } from "./Popover";
 export { Rating, type RatingProps, ratingText } from "./Rating";
 export { Select, type SelectOption, type SelectProps } from "./Select";

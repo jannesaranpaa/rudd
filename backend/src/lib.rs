@@ -22,7 +22,7 @@ use utoipa_swagger_ui::SwaggerUi;
 pub mod core;
 pub mod domains;
 
-use crate::core::{config::Config, error::AppError, storage::Storage};
+use crate::core::{config::Config, error::AppError, mail::Mailer, storage::Storage};
 
 /// State shared by every handler. It's cheap to clone: the pool is reference
 /// counted internally and the config sits behind an [`Arc`].
@@ -34,17 +34,21 @@ pub struct AppState {
     pub db: PgPool,
     /// Object storage for images.
     pub storage: Storage,
+    /// Outgoing email.
+    pub mailer: Mailer,
 }
 
 impl AppState {
-    /// Bundles configuration, pool and storage client into shared state.
-    /// Building the storage client doesn't touch the network.
-    pub fn new(config: Config, db: PgPool) -> Self {
+    /// Bundles configuration, pool, mailer and storage client into shared
+    /// state. Building the storage client doesn't touch the network. The
+    /// mailer is passed in, so tests can use [`Mailer::memory`].
+    pub fn new(config: Config, db: PgPool, mailer: Mailer) -> Self {
         let storage = Storage::new(&config.storage);
         Self {
             config: Arc::new(config),
             db,
             storage,
+            mailer,
         }
     }
 }
@@ -55,7 +59,26 @@ impl AppState {
 /// nested under `/api/v1` here as they arrive. Operational routes
 /// (health probes) live at the root.
 pub fn routes() -> OpenApiRouter<AppState> {
-    core::openapi::base_router().merge(core::health::router())
+    routes_with(&RouteSettings::default())
+}
+
+/// Settings that change how routes behave, not which routes exist. The
+/// spec is the same for any of them.
+struct RouteSettings {
+    auth_rate_burst: u32,
+}
+
+impl Default for RouteSettings {
+    fn default() -> Self {
+        Self { auth_rate_burst: 5 }
+    }
+}
+
+fn routes_with(settings: &RouteSettings) -> OpenApiRouter<AppState> {
+    let api = OpenApiRouter::new().nest("/auth", domains::auth::router(settings.auth_rate_burst));
+    core::openapi::base_router()
+        .merge(core::health::router())
+        .nest("/api/v1", api)
 }
 
 /// The OpenAPI spec of the whole API, built from [`routes`] without starting
@@ -70,7 +93,10 @@ pub fn api_spec() -> utoipa::openapi::OpenApi {
 /// Unknown paths and unsupported methods answer with the standard error JSON
 /// (`route_not_found`, `method_not_allowed`), like every other error.
 pub fn app(state: AppState) -> Router {
-    let (router, spec) = routes().split_for_parts();
+    let settings = RouteSettings {
+        auth_rate_burst: state.config.auth_rate_burst,
+    };
+    let (router, spec) = routes_with(&settings).split_for_parts();
     let router = router
         .merge(SwaggerUi::new("/docs").url("/openapi.json", spec))
         .fallback(|| async { AppError::not_found("route_not_found") })

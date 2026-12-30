@@ -45,7 +45,13 @@ use axum::{
 };
 use bytes::Bytes;
 use http_body_util::BodyExt;
-use rudd::{AppState, app, core::config::Config};
+use rudd::{
+    AppState, app,
+    core::{
+        config::Config,
+        mail::{Mailer, Outbox},
+    },
+};
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -124,6 +130,8 @@ pub struct TestApp {
     pub db: PgPool,
     /// The full app state, for calling services directly in tests.
     pub state: AppState,
+    /// Every email the app "sent".
+    pub outbox: Outbox,
 }
 
 /// A response with its body already collected.
@@ -141,11 +149,13 @@ impl TestApp {
     /// The app wired to a test database from `#[sqlx::test]`.
     pub fn new(db: PgPool) -> Self {
         let config = test_config("postgres://unused-the-pool-is-injected@localhost/x");
-        let state = AppState::new(config, db.clone());
+        let (mailer, outbox) = Mailer::memory();
+        let state = AppState::new(config, db.clone(), mailer);
         Self {
             router: app(state.clone()),
             db,
             state,
+            outbox,
         }
     }
 
@@ -154,11 +164,13 @@ impl TestApp {
     pub fn without_db() -> Self {
         let config = test_config(UNREACHABLE_DB);
         let db = rudd::core::db::pool(&config).expect("valid url");
-        let state = AppState::new(config, db.clone());
+        let (mailer, outbox) = Mailer::memory();
+        let state = AppState::new(config, db.clone(), mailer);
         Self {
             router: app(state.clone()),
             db,
             state,
+            outbox,
         }
     }
 
@@ -169,6 +181,7 @@ impl TestApp {
             router,
             db: state.db.clone(),
             state,
+            outbox: Outbox::default(),
         }
     }
 
@@ -254,5 +267,32 @@ impl TestResponse {
             "body status mismatch: {body}"
         );
         body
+    }
+}
+
+/// Test data, created through the domains' services (see the module docs).
+pub mod factories {
+    use rudd::domains::auth::{dto::Locale, model::ClientInfo, model::SessionUser, service};
+
+    use super::TestApp;
+
+    /// The password every factory user has.
+    pub const PASSWORD: &str = "correct horse battery";
+
+    /// A registered, verified user, with a live session. Returns the user
+    /// and the session token (the `rudd_session` cookie value).
+    pub async fn user(app: &TestApp, email: &str) -> (SessionUser, String) {
+        service::register(&app.state, email, PASSWORD.to_owned(), Locale::En)
+            .await
+            .expect("registering works");
+        let mail = app.outbox.to(email).pop().expect("a verification email");
+        let token = mail
+            .body
+            .split_once("token=")
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .expect("a verification link");
+        service::verify_email(&app.state, token, &ClientInfo::default())
+            .await
+            .expect("verifying works")
     }
 }

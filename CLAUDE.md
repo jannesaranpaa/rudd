@@ -67,7 +67,8 @@ Run `just check` before you say work is done.
   and commit `api/openapi.json`. CI fails if it's stale.
 - Errors are `AppError` (`core::error`) with a stable `code` such as
   `products.version_conflict`. **The backend never returns user-facing
-  text.** Return `AppResult<T>` and use `?`. `sqlx::Error::RowNotFound`
+  text.** Emails are the one exception: write them in every language, like
+  `domains/auth/email.rs`. Return `AppResult<T>` and use `?`. `sqlx::Error::RowNotFound`
   becomes a 404 automatically, so map any other expected database error
   explicitly.
 - Use the extractors from `core::extract` (`Json`, `ValidatedJson`, `Path`,
@@ -79,7 +80,8 @@ Run `just check` before you say work is done.
   and `TestApp` from `backend/tests/common/`.
 - Public and owner DTOs are separate types. Prices and other private fields
   only ever appear in owner DTOs.
-- Handlers learn who's calling only through `CurrentUser` / `MaybeUser`.
+- Handlers learn who's calling only through `CurrentUser` / `MaybeUser`
+  (`domains::auth`).
   Anything read by non-owners goes through `core::visibility`.
 - Wiki entities (brands, products) are written through their service, which
   bumps `version` and writes a revision in the same transaction.

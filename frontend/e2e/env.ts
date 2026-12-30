@@ -8,3 +8,6 @@ export const E2E_API_PORT = 8081;
 export const E2E_APP_PORT = 4173;
 export const E2E_API_URL = `http://localhost:${String(E2E_API_PORT)}`;
 export const E2E_APP_URL = `http://localhost:${String(E2E_APP_PORT)}`;
+
+/** Mailpit's API, where e2e tests read the emails the API sends. */
+export const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:8025";

@@ -51,6 +51,14 @@ export default defineConfig({
         DATABASE_URL: databaseUrl,
         RUDD_BIND_ADDR: `127.0.0.1:${String(E2E_API_PORT)}`,
         RUDD_FRONTEND_ORIGIN: E2E_APP_URL,
+        // Emails go to Mailpit (`just up`, or a CI service), where tests
+        // read them through its API.
+        SMTP_HOST: "localhost",
+        SMTP_PORT: "1025",
+        SMTP_TLS: "none",
+        // Every browser in the run shares one IP, so the auth rate limit
+        // would trip on parallel tests. It has its own backend tests.
+        RUDD_AUTH_RATE_BURST: "1000",
       },
       // A cold Rust build can take a few minutes.
       timeout: 300_000,

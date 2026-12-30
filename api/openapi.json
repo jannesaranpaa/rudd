@@ -10,6 +10,252 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in",
+        "description": "Checks the email and password, signs the user in (sets the `rudd_session` cookie) and returns them.\n\nError codes:\n- `auth.invalid_credentials` (401): wrong email or password. Deliberately the same for an unknown address.\n- `auth.email_not_verified` (403): the password is right, but the address was never verified. Resend the link with `POST /auth/resend-verification`.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The `rudd_session` cookie."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign out",
+        "description": "Ends the current session and clears the cookie. Succeeds even without a session, since the result is the same: signed out.",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Clears the `rudd_session` cookie."
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Current user",
+        "description": "Who the session cookie belongs to. `401 unauthorized` when signed out, which is how the app finds out.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Register",
+        "description": "Creates an account and emails a link that verifies the address and signs the user in. The account can't sign in before that.\n\nThe answer is the same for an address that already has an account, so this can't be used to find out who has one. The owner of such an address gets an email saying so instead. Registering an address that was never verified replaces its password, and only the newest link works.",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Done. Check your email."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/resend-verification": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Resend the verification email",
+        "description": "Emails a new verification link if the address has an account that isn't verified yet. Earlier links stop working. Answers the same in every case.",
+        "operationId": "resend_verification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendVerificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Done. Check your email."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Verify the email address",
+        "description": "Uses the token from the verification link. Marks the address verified, signs the user in (sets the `rudd_session` cookie) and returns them. A token works once, for 24 hours.\n\nError code: `auth.invalid_token` (400) for an unknown, used or expired token.",
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Verified and signed in.",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The `rudd_session` cookie."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -129,6 +375,52 @@
           }
         }
       },
+      "Locale": {
+        "type": "string",
+        "description": "A language the app writes emails in.",
+        "enum": [
+          "en",
+          "fi"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "`POST /auth/login`.",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Email address."
+          },
+          "password": {
+            "type": "string",
+            "description": "Password."
+          }
+        }
+      },
+      "MeDto": {
+        "type": "object",
+        "description": "The signed-in user.",
+        "required": [
+          "id",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The address the user signs in with.",
+            "example": "jane@example.com"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The user's id."
+          }
+        }
+      },
       "ProbeStatus": {
         "type": "object",
         "description": "Body of both probe responses.",
@@ -140,6 +432,61 @@
             "type": "string",
             "description": "`\"ok\"` or `\"unavailable\"`.",
             "example": "ok"
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "description": "`POST /auth/register`.",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The address to sign in with. A verification link is sent to it.",
+            "example": "jane@example.com"
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "The language of the email. Defaults to English."
+          },
+          "password": {
+            "type": "string",
+            "description": "At least 10 characters.",
+            "maxLength": 256,
+            "minLength": 10
+          }
+        }
+      },
+      "ResendVerificationRequest": {
+        "type": "object",
+        "description": "`POST /auth/resend-verification`.",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The address the account was registered with."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "The language of the email. Defaults to English."
+          }
+        }
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "description": "`POST /auth/verify-email`.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The `token` from the link in the verification email."
           }
         }
       }
@@ -166,7 +513,7 @@
         }
       },
       "Forbidden": {
-        "description": "Signed in, but not allowed to do this. Code is domain-specific.",
+        "description": "Not allowed. Codes: `cross_origin_request` for a state-changing request from another site, or a domain-specific code.",
         "content": {
           "application/json": {
             "schema": {
@@ -195,6 +542,26 @@
           }
         }
       },
+      "TooManyRequests": {
+        "description": "Too many requests in a short time. Code: `too_many_requests`. `Retry-After` says how many seconds to wait.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Seconds until another request is allowed."
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
       "Unauthorized": {
         "description": "Not signed in, or the session expired. Code: `unauthorized`.",
         "content": {
@@ -215,12 +582,24 @@
           }
         }
       }
+    },
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "rudd_session",
+        "description": "The session cookie, set by `POST /api/v1/auth/login` and `POST /api/v1/auth/verify-email`. HttpOnly, so the browser sends it, not page scripts."
+      }
     }
   },
   "tags": [
     {
       "name": "health",
       "description": "Operational probes for the platform and for monitoring."
+    },
+    {
+      "name": "auth",
+      "description": "Accounts and sessions: register, verify the email address, sign in and out. A session is the `rudd_session` cookie, which the API sets and the browser sends back. Requests that change something must come from the web app's origin (`403 cross_origin_request` otherwise)."
     }
   ]
 }
