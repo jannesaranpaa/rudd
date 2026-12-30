@@ -511,8 +511,13 @@ component ── useLiveQuery(collection) ──► TanStack DB collection ◄�
   - Contrast is enforced by `theme.test.ts`. Text is AA or better.
     `on-accent` is dark on the tan accent, because white would be 2.5:1.
     Control borders are at least 3:1.
-  - **Type**: a rounded system font stack, with a large mobile scale (body
-    17 px, titles 30 px).
+  - **Type**: Raleway for text and UI, and Playfair Display for headings.
+    Both are self-hosted variable fonts (Fontsource, OFL), never loaded
+    from Google's CDN, which would send visitors' IPs to Google. They're
+    split by unicode-range (Latin is about 88 KB for both), with lining
+    numerals on, since Raleway's default old-style digits look uneven in
+    prices and dates. The scale is large and mobile-first (body 17 px,
+    titles 30 px).
   - **Spacing**: a 4 px base unit, with layout in multiples of 8 px.
   - **Radii**: 8 to 28 px plus `full`.
   - **Shadows**: none by default (`shadow-overlay` for dialogs only).

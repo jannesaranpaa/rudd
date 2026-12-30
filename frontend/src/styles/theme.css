@@ -43,6 +43,14 @@
 
 @import "tailwindcss";
 
+/* Self-hosted variable fonts (SIL Open Font License), served from our own
+   origin rather than Google's CDN: loading Google Fonts from Google sends
+   every visitor's IP to Google, which EU courts have found to breach the
+   GDPR, and the PWA caches local files for offline use. Each font is split
+   by unicode-range, so browsers fetch only the subsets a page uses. */
+@import "@fontsource-variable/raleway";
+@import "@fontsource-variable/playfair-display";
+
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ── 1. Palettes ─────────────────────────────────────────────────────── */
@@ -126,11 +134,13 @@
   --color-transparent: transparent;
   --color-current: currentColor;
 
-  /* Fonts: a rounded system face where available (playful, no download),
-     falling back to the regular system UI font. */
+  /* Fonts: Raleway for text and UI, and Playfair Display for headings,
+     whose high-contrast serif gives titles character. The fallbacks are
+     the closest system faces, shown until the web fonts load
+     (font-display: swap). */
   --font-*: initial;
-  --font-sans:
-    ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Raleway Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Playfair Display Variable", ui-serif, Georgia, "Times New Roman", serif;
 
   /* Type scale. Large and generous for a phone-first app: body text is
      17 px. Each size has its own line height. */
@@ -230,6 +240,23 @@
 
   body {
     min-height: 100dvh;
+  }
+
+  /* Raleway defaults to old-style numerals, with digits of varying height,
+     which make prices, counts and dates look uneven. Lining numerals sit on
+     one height. Use `tabular-nums` for columns of numbers. */
+  html {
+    font-variant-numeric: lining-nums;
+  }
+
+  /* Headings use the display serif. Sizes come from the type scale
+     utilities at each use, so the hierarchy is chosen per screen. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
 
   /* One consistent, clearly visible focus ring for keyboard users. */
