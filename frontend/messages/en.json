@@ -41,5 +41,8 @@
   "ui_close": "Close",
   "ui_notifications": "Notifications",
   "ui_no_results": "No matches",
-  "ui_dismiss": "Dismiss"
+  "ui_dismiss": "Dismiss",
+  "ui_remove": "Remove {label}",
+  "rating_value": "{value} out of 5 stars",
+  "rating_none": "Not rated"
 }
