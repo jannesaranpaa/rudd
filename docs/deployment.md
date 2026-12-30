@@ -16,7 +16,7 @@ live at Cloudflare and are added by hand from a Terraform output (§4).
 | Catalog images | Bucket `rudd-jssa-images` (`catalog/` public, `user/` private) behind Edge Services | `https://images.rudd.jssa.fi` |
 | API | Serverless Container `api` (scales to zero), images in private registry `rudd-jssa` | `https://api.rudd.jssa.fi` |
 | Database | Serverless SQL Database `rudd` (PostgreSQL, scales to zero) | IAM-authenticated, TLS |
-| Email | Transactional Email domain | sends from `mail.rudd.jssa.fi` |
+| Email | Transactional Email domain, on the `essential` plan (300 emails a month included, no commitment) | sends from `mail.rudd.jssa.fi` |
 | Identities | IAM applications `rudd-api` (runtime) and `rudd-ci` (releases), least privilege | |
 | Terraform state | Private, versioned bucket `rudd-jssa-tfstate` | |
 
@@ -34,7 +34,11 @@ Every resource is billed by Scaleway's pricing at the time of use. Check
   **scale to zero**, so an idle app costs close to nothing. The trade-off is
   a cold start of a few seconds on the first request after idling.
 - **Object Storage and the Container Registry**: storage and traffic.
-- **Transactional Email**: per message, beyond the free monthly quota.
+- **Transactional Email**: the `essential` plan, with 300 emails a month
+  included and messages beyond that billed. The plan is a per-project
+  subscription that Terraform can't manage. It was activated with
+  `scw tem offer-subscriptions update name=essential` and can be cancelled
+  at any time.
 - **IAM**: free.
 
 ## 2. Credentials
@@ -60,7 +64,7 @@ just infra-bootstrap apply
 
 # 2. Everything else, with state in that bucket.
 just infra init
-just infra plan        # review: 29 resources on the first run
+just infra plan        # review: 28 resources on the first run (the API container comes with the first release)
 just infra apply
 ```
 
@@ -82,7 +86,7 @@ certificates and needs to see its own endpoints.
 |--------|---------|
 | `CNAME rudd.jssa.fi` | Web app → Edge Services |
 | `CNAME images.rudd.jssa.fi` | Catalog images → Edge Services |
-| `CNAME api.rudd.jssa.fi` | API → Serverless Container |
+| `CNAME api.rudd.jssa.fi` | API → Serverless Container (listed after the first release) |
 | `TXT mail.rudd.jssa.fi` | Email SPF |
 | `TXT <dkim>.mail.rudd.jssa.fi` | Email DKIM |
 | `MX mail.rudd.jssa.fi` | Email bounces |
@@ -94,8 +98,9 @@ to hours.
 
 ### Attaching the API domain
 
-Scaleway refuses to attach `api.rudd.jssa.fi` to the container until the
-CNAME exists. Once it does:
+This happens after the first release (§5), once the container exists.
+Scaleway refuses to attach `api.rudd.jssa.fi` until the CNAME exists. Once
+it does:
 
 ```bash
 just infra apply -var api_custom_domain_enabled=true
@@ -115,7 +120,12 @@ just infra output -json ci_credentials   # → GitHub Actions secrets
 A release builds and pushes `rudd-api:<version>` to the registry, runs
 `rudd migrate` against the database, deploys that tag to the container
 (`api_image_tag`), uploads the web app to the site bucket, and purges the
-CDN. Until the first release the container exists but isn't deployed.
+CDN.
+
+**The API container is created by the first release.** Scaleway won't
+create a container for an image that doesn't exist yet, so until then
+there's a registry and a namespace but no container. That's also when the
+`api.rudd.jssa.fi` record appears in `dns_records`.
 
 ## 6. Changing infrastructure
 
@@ -128,3 +138,14 @@ CDN. Until the first release the container exists but isn't deployed.
 Plans need production access, so they run locally rather than in CI. The
 state bucket is versioned: any earlier state can be restored from its
 version history.
+
+### Rotating the API keys
+
+Scaleway gives the `rudd-api` and `rudd-ci` keys a one-year expiry
+(`just infra output api_key_expiry`). Terraform deliberately ignores the
+expiry, so keys aren't rotated by accident. Rotate them before they expire:
+
+```bash
+just infra apply -replace=scaleway_iam_api_key.api   # new DB URL and S3 keys roll out with the container
+just infra apply -replace=scaleway_iam_api_key.ci    # then update the GitHub Actions secrets
+```
