@@ -402,7 +402,7 @@ constants in config.
 | UI primitives  | Radix Primitives, wrapped in our own components |
 | Styling        | Tailwind v4, theme tokens in CSS (`@theme`) |
 | i18n           | Paraglide JS (en, fi) |
-| PWA            | vite-plugin-pwa (manifest, service worker, offline shell) |
+| PWA            | vite-plugin-pwa 2. Manifest and icons are generated from `public/logo.svg`. Workbox precaches the app shell, and catalog images are cache-first. Users' own photos are never cached. Updates wait for the user ("Reload" notification). The install prompt is captured, with iOS share-sheet instructions (`lib/pwa`) |
 | Barcode        | native `BarcodeDetector`, with the zxing-wasm–based `barcode-detector` ponyfill as fallback |
 | Toasts         | Radix Toast, wrapped in a `notify()` helper |
 | Lint           | ESLint 10: typescript-eslint (strict, type-checked), @eslint-react, react-hooks, jsx-a11y-x (strict), plus our i18n rules. Prettier for formatting |

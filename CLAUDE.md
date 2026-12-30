@@ -171,7 +171,7 @@ Code explains itself in comments:
   fmt, clippy, lint and tests must pass first.
 - `main` is protected:
   - changes land only through PRs
-  - the `backend`, `frontend`, `secrets` and `workflows` CI checks must pass
+  - the `backend`, `frontend`, `e2e`, `secrets` and `workflows` CI checks must pass
     on a branch that is up to date with `main`
   - force-pushes and deletion are blocked
   - squash and rebase merging are disabled in the repo settings
