@@ -11,6 +11,7 @@
 crash.log
 *.auto.tfvars
 terraform.tfvars
+*_override.tf
 
 # Rust
 target/

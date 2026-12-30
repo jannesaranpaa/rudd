@@ -221,3 +221,14 @@ jobs:
       # Static checks for workflow files: syntax, expressions, shell scripts.
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+      # The infrastructure code is repository configuration too: formatting
+      # and validation need no credentials. Plans run locally (`just infra
+      # plan`), because they need production access.
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.15"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: Terraform fmt and validate
+        run: just infra-check
