@@ -28,3 +28,6 @@ test-results/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# inlang/Paraglide compiler cache (generated).
+frontend/project.inlang/cache/
