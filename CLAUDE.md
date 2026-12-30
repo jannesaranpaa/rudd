@@ -114,8 +114,13 @@ Run `just check` before you say work is done.
   success and failure, with translated text that says what happened and,
   for failures, what to do.
 - **Components**:
-  - Build on Radix Primitives and reuse `components/ui` before writing new
-    components.
+  - Build on Radix Primitives (`radix-ui`) and reuse `components/ui`
+    before writing new components. Icons come from `lucide-react`. Merge
+    classes with `cn()` (`src/lib/cn.ts`), so a `className` from outside
+    overrides defaults cleanly.
+  - Form controls go inside `<Field label hint error required>`, which
+    wires the label, description and `aria-invalid` automatically. Errors
+    always show an icon and text, never color alone.
   - Every component gets a `.stories.tsx` (all states, light and dark) and a
     `.test.tsx`.
   - Accessibility is required: keyboard, focus, labels, contrast. Storybook's
