@@ -231,6 +231,12 @@ infra-bootstrap *args:
 
 # Format and validate the Terraform code without credentials (CI runs this).
 infra-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # A separate data dir, so a real `just infra init` (S3 backend,
+    # credentials) on this machine doesn't get in the way of this
+    # credential-free check.
+    export TF_DATA_DIR=.terraform-check
     terraform -chdir=infra fmt -check -recursive
     terraform -chdir=infra/bootstrap init -backend=false -input=false >/dev/null
     terraform -chdir=infra/bootstrap validate
