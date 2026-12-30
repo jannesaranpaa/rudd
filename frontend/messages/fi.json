@@ -34,5 +34,8 @@
   "pwa_update_available": "Ruddista on saatavilla uusi versio.",
   "pwa_update_reload": "Päivitä",
   "pwa_install": "Asenna Rudd",
-  "pwa_install_ios_hint": "Asenna Rudd napauttamalla Jaa ja sitten Lisää Koti-valikkoon."
+  "pwa_install_ios_hint": "Asenna Rudd napauttamalla Jaa ja sitten Lisää Koti-valikkoon.",
+  "ui_loading": "Ladataan…",
+  "ui_required": "pakollinen",
+  "ui_select_placeholder": "Valitse…"
 }
