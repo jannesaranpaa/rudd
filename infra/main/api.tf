@@ -1,0 +1,70 @@
+# # The API: a Serverless Container built from images in a private registry
+#
+# The release workflow (#18) pushes `rudd-api:<version>` to the registry,
+# runs migrations, and deploys that tag. Until the first release,
+# `api_image_tag` is empty and the container exists without being deployed.
+
+resource "scaleway_registry_namespace" "main" {
+  name        = var.name_prefix
+  description = "Rudd container images"
+  is_public   = false
+}
+
+resource "scaleway_container_namespace" "main" {
+  name        = "rudd"
+  description = "Rudd backend"
+}
+
+resource "scaleway_container" "api" {
+  name           = "api"
+  namespace_id   = scaleway_container_namespace.main.id
+  registry_image = "${scaleway_registry_namespace.main.endpoint}/rudd-api:${var.api_image_tag == "" ? "latest" : var.api_image_tag}"
+  deploy         = var.api_image_tag != ""
+
+  # The server reads PORT (backend/src/core/config.rs).
+  port               = 8080
+  memory_limit_bytes = 512 * 1024 * 1024
+  # Scale to zero when idle. Raise min_scale to 1 if cold starts hurt.
+  min_scale = 0
+  max_scale = 3
+  privacy   = "public"
+  protocol  = "http1"
+  timeout   = 60
+
+  https_connections_only = true
+
+  # /healthz never touches the database, so a sleeping serverless database
+  # doesn't get a healthy container restarted (core/health.rs).
+  liveness_probe {
+    failure_threshold = 3
+    interval          = "10s"
+    timeout           = "5s"
+    http {
+      path = "/healthz"
+    }
+  }
+
+  environment_variables = {
+    RUDD_LOG_FORMAT         = "json"
+    RUDD_FRONTEND_ORIGIN    = "https://${var.domain}"
+    RUDD_DB_MAX_CONNECTIONS = "5"
+    S3_ENDPOINT             = "https://s3.${var.region}.scw.cloud"
+    S3_REGION               = var.region
+    S3_BUCKET               = scaleway_object_bucket.images.name
+    S3_PUBLIC_BASE_URL      = "https://images.${var.domain}"
+  }
+
+  secret_environment_variables = {
+    DATABASE_URL  = local.database_url
+    S3_ACCESS_KEY = scaleway_iam_api_key.api.access_key
+    S3_SECRET_KEY = scaleway_iam_api_key.api.secret_key
+  }
+}
+
+# api.<domain>, with a managed certificate. Scaleway verifies the CNAME
+# when attaching, hence the switch (see variables.tf).
+resource "scaleway_container_domain" "api" {
+  count        = var.api_custom_domain_enabled ? 1 : 0
+  container_id = scaleway_container.api.id
+  hostname     = "api.${var.domain}"
+}
