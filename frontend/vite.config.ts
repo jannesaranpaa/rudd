@@ -25,6 +25,13 @@ export default defineConfig({
       outdir: "./src/paraglide",
       strategy: ["localStorage", "preferredLanguage", "baseLocale"],
       emitTsDeclarations: true,
+      // Physical files, identical from every process: the CLI (`pnpm i18n`),
+      // the dev server, `vite build` and Vitest. The plugin's default for
+      // builds ("virtual-modules") writes a stub tied to one process's
+      // virtual-module hash, so running tests or a build while `just dev` is
+      // up overwrote it and broke the dev server. One module per message
+      // also tree-shakes best.
+      outputStructure: "message-modules",
     }),
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
