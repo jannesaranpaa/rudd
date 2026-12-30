@@ -10,11 +10,14 @@ output "dns_records" {
     [
       { type = "CNAME", name = var.domain, value = module.site_cdn.cname_target, purpose = "web app (Edge Services)" },
       { type = "CNAME", name = "images.${var.domain}", value = module.images_cdn.cname_target, purpose = "catalog images (Edge Services)" },
-      { type = "CNAME", name = "api.${var.domain}", value = scaleway_container.api.domain_name, purpose = "API (Serverless Container)" },
       { type = "TXT", name = var.mail_domain, value = scaleway_tem_domain.main.spf_config, purpose = "email SPF" },
       { type = "TXT", name = "${scaleway_tem_domain.main.dkim_name}.${var.mail_domain}", value = scaleway_tem_domain.main.dkim_config, purpose = "email DKIM" },
       { type = "MX", name = var.mail_domain, value = scaleway_tem_domain.main.mx_config, purpose = "email bounces" },
     ],
+    # The API's record exists once the container does (first release, #18).
+    local.api_released ? [
+      { type = "CNAME", name = "api.${var.domain}", value = scaleway_container.api[0].domain_name, purpose = "API (Serverless Container)" },
+    ] : [],
     scaleway_tem_domain.main.dmarc_name == "" ? [] : [
       { type = "TXT", name = "${scaleway_tem_domain.main.dmarc_name}.${var.mail_domain}", value = scaleway_tem_domain.main.dmarc_config, purpose = "email DMARC" },
     ],
@@ -27,7 +30,8 @@ output "registry_endpoint" {
 }
 
 output "container_id" {
-  value = scaleway_container.api.id
+  description = "The API container, once the first release has created it."
+  value       = local.api_released ? scaleway_container.api[0].id : null
 }
 
 output "site_bucket" {
@@ -61,4 +65,12 @@ output "ci_credentials" {
 output "operator_principal" {
   description = "Who the bucket policies keep access for, besides the apps. Check it before applying."
   value       = local.operator_principal
+}
+
+output "api_key_expiry" {
+  description = "When the runtime and CI keys expire. Rotate them before this (docs/deployment.md §6)."
+  value = {
+    api = scaleway_iam_api_key.api.expires_at
+    ci  = scaleway_iam_api_key.ci.expires_at
+  }
 }

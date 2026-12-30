@@ -1,8 +1,12 @@
 # # The API: a Serverless Container built from images in a private registry
 #
 # The release workflow (#18) pushes `rudd-api:<version>` to the registry,
-# runs migrations, and deploys that tag. Until the first release,
-# `api_image_tag` is empty and the container exists without being deployed.
+# runs migrations, and deploys that tag through `api_image_tag`.
+#
+# Scaleway refuses to create a container whose image doesn't exist yet,
+# even undeployed. So the container is created only once there's an image
+# (`api_image_tag` set), which is the first release. Until then the
+# registry and namespace are ready and the API simply doesn't exist yet.
 
 resource "scaleway_registry_namespace" "main" {
   name        = var.name_prefix
@@ -15,11 +19,15 @@ resource "scaleway_container_namespace" "main" {
   description = "Rudd backend"
 }
 
+locals {
+  api_released = var.api_image_tag != ""
+}
+
 resource "scaleway_container" "api" {
+  count          = local.api_released ? 1 : 0
   name           = "api"
   namespace_id   = scaleway_container_namespace.main.id
-  registry_image = "${scaleway_registry_namespace.main.endpoint}/rudd-api:${var.api_image_tag == "" ? "latest" : var.api_image_tag}"
-  deploy         = var.api_image_tag != ""
+  registry_image = "${scaleway_registry_namespace.main.endpoint}/rudd-api:${var.api_image_tag}"
 
   # The server reads PORT (backend/src/core/config.rs).
   port = 8080
@@ -74,7 +82,7 @@ resource "scaleway_container" "api" {
 # api.<domain>, with a managed certificate. Scaleway verifies the CNAME
 # when attaching, hence the switch (see variables.tf).
 resource "scaleway_container_domain" "api" {
-  count        = var.api_custom_domain_enabled ? 1 : 0
-  container_id = scaleway_container.api.id
+  count        = local.api_released && var.api_custom_domain_enabled ? 1 : 0
+  container_id = scaleway_container.api[0].id
   hostname     = "api.${var.domain}"
 }

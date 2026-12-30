@@ -37,7 +37,7 @@ variable "operator_access_key" {
 }
 
 variable "api_image_tag" {
-  description = "Tag of the API image to run. Empty until the first release pushes an image (#18)."
+  description = "Tag of the API image to run. Empty until the first release pushes an image (#18), and the container is only created once it's set."
   type        = string
   default     = ""
 }
