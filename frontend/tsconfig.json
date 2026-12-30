@@ -1,0 +1,32 @@
+{
+  // Strict TypeScript for the app, its tests and the tool configs. `tsc`
+  // only type-checks (noEmit); Vite does the actual compiling.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client", "node"],
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    // Lets tests import the plain-JS lint rules (eslint.i18n.js).
+    "allowJs": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "useUnknownInCatchVariables": true,
+
+    "paths": { "~/*": ["./src/*"] }
+  },
+  "include": ["src", "vite.config.ts", "eslint.i18n.js"]
+}

@@ -1,0 +1,5 @@
+# Generated files: formatted by their generators, not by us.
+src/routeTree.gen.ts
+pnpm-lock.yaml
+dist
+coverage
