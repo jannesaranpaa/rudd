@@ -110,6 +110,10 @@ jobs:
       # --frozen-lockfile fails if package.json and the lockfile disagree.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # The types are generated from api/openapi.json, which the backend job
+      # checks against the code. Together they keep client and server in step.
+      - name: API types match the OpenAPI spec
+        run: pnpm -s api-types && git diff --exit-code -- src/lib/api/schema.d.ts
       - name: Format
         run: pnpm -s format:check
       - name: Lint
