@@ -56,7 +56,8 @@ export function Toaster() {
       <Toast.Viewport
         className={cn(
           "fixed inset-x-0 bottom-0 z-[60] mx-auto flex w-full max-w-md flex-col gap-2 p-4",
-          "pb-[calc(1rem+env(safe-area-inset-bottom))] outline-none",
+          // Above the 5rem bottom navigation and the phone's home indicator.
+          "pb-[calc(6rem+env(safe-area-inset-bottom))] outline-none",
         )}
       />
     </Toast.Provider>
