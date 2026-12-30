@@ -39,8 +39,10 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command:
-        "cargo run --quiet --manifest-path ../backend/Cargo.toml -- migrate && cargo run --quiet --manifest-path ../backend/Cargo.toml -- serve",
+      // Run from backend/ so rustup picks the pinned toolchain from
+      // backend/rust-toolchain.toml. rustup looks at the current directory,
+      // not at --manifest-path.
+      command: "cd ../backend && cargo run --quiet -- migrate && cargo run --quiet -- serve",
       url: `${E2E_API_URL}/healthz`,
       env: {
         // Compile from the committed .sqlx metadata, not by asking the
