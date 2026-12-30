@@ -126,8 +126,12 @@ Run `just check` before you say work is done.
   - **no cards within cards**: a box means priority
   - one clear primary action per screen
   - minimal navigation depth
-- Use the theme tokens only. Don't use raw hex colors or arbitrary Tailwind
-  values unless there's a written reason.
+- Use the theme tokens only (`src/styles/theme.css`). Prefer the semantic
+  colors (`bg-surface`, `text-fg-muted`, `bg-accent text-on-accent`,
+  `border-border-control`…) over raw scale steps. Tailwind's default palette
+  is disabled. Don't use raw hex colors or arbitrary values unless there's
+  a written reason. If you add a color pairing, add it to the contrast test
+  in `theme.test.ts`.
 
 ## Documentation style (literate programming)
 
