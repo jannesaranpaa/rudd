@@ -9,8 +9,8 @@
 //! Layout (see `docs/architecture.md` §3):
 //! - [`core`]: configuration, telemetry, database pool, middleware, errors,
 //!   extractors, pagination, OpenAPI, health probes.
-//! - `domains`: one module per product domain (auth, products, collection…),
-//!   added by the feature issues.
+//! - [`domains`]: one module per product domain (media, and auth, products,
+//!   collection… as the feature issues add them).
 
 use std::sync::Arc;
 
@@ -20,8 +20,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_swagger_ui::SwaggerUi;
 
 pub mod core;
+pub mod domains;
 
-use crate::core::{config::Config, error::AppError};
+use crate::core::{config::Config, error::AppError, storage::Storage};
 
 /// State shared by every handler. It's cheap to clone: the pool is reference
 /// counted internally and the config sits behind an [`Arc`].
@@ -31,14 +32,19 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Postgres connection pool.
     pub db: PgPool,
+    /// Object storage for images.
+    pub storage: Storage,
 }
 
 impl AppState {
-    /// Bundles configuration and pool into shared state.
+    /// Bundles configuration, pool and storage client into shared state.
+    /// Building the storage client doesn't touch the network.
     pub fn new(config: Config, db: PgPool) -> Self {
+        let storage = Storage::new(&config.storage);
         Self {
             config: Arc::new(config),
             db,
+            storage,
         }
     }
 }
