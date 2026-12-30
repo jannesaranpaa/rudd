@@ -19,6 +19,11 @@
 //! | `RUDD_LOG_FORMAT` | `pretty` | `pretty` for humans, `json` for production log ingestion |
 //! | `RUDD_REQUEST_TIMEOUT_SECS` | `30` | Requests running longer than this get `408 Request Timeout` |
 //! | `RUDD_DB_MAX_CONNECTIONS` | `5` | Pool size. Kept small because the database is serverless |
+//! | `S3_ENDPOINT` | *(required)* | S3 API endpoint, e.g. `https://s3.fr-par.scw.cloud` or `http://localhost:9000` |
+//! | `S3_REGION` | `fr-par` | Region used for request signing |
+//! | `S3_BUCKET` | *(required)* | Bucket for all images (catalog and user prefixes) |
+//! | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | *(required)* | S3 credentials |
+//! | `S3_PUBLIC_BASE_URL` | *(required)* | Public URL of the bucket root for catalog images, e.g. `https://images.rudd.jssa.fi` |
 //!
 //! Log *levels* are controlled with the standard `RUST_LOG` variable (see
 //! [`crate::core::telemetry`]).
@@ -45,6 +50,26 @@ pub struct Config {
     pub log_format: LogFormat,
     /// Upper bound for handling a single request.
     pub request_timeout: Duration,
+    /// Object storage for images.
+    pub storage: StorageConfig,
+}
+
+/// Where and how images are stored (see [`crate::core::storage`]).
+#[derive(Clone)]
+pub struct StorageConfig {
+    /// S3 API endpoint.
+    pub endpoint: String,
+    /// Signing region.
+    pub region: String,
+    /// The bucket that holds every image.
+    pub bucket: String,
+    /// Access key id.
+    pub access_key: String,
+    /// Secret key. Left out of [`Debug`] output.
+    pub secret_key: String,
+    /// Public base URL for the bucket root, without a trailing slash.
+    /// Catalog images are served from `{public_base_url}/{key}`.
+    pub public_base_url: String,
 }
 
 /// How log lines are rendered.
@@ -94,13 +119,22 @@ impl Config {
             None => parse_or(&lookup, "RUDD_BIND_ADDR", "127.0.0.1:8080")?,
         };
 
-        let database_url = lookup("DATABASE_URL")
-            .filter(|v| !v.is_empty())
-            .ok_or(ConfigError::Missing("DATABASE_URL"))?;
+        let database_url = required(&lookup, "DATABASE_URL")?;
 
         let origin =
             lookup("RUDD_FRONTEND_ORIGIN").unwrap_or_else(|| "http://localhost:5173".to_owned());
         let frontend_origin = parse_origin(&origin)?;
+
+        let storage = StorageConfig {
+            endpoint: required(&lookup, "S3_ENDPOINT")?,
+            region: lookup("S3_REGION").unwrap_or_else(|| "fr-par".to_owned()),
+            bucket: required(&lookup, "S3_BUCKET")?,
+            access_key: required(&lookup, "S3_ACCESS_KEY")?,
+            secret_key: required(&lookup, "S3_SECRET_KEY")?,
+            public_base_url: required(&lookup, "S3_PUBLIC_BASE_URL")?
+                .trim_end_matches('/')
+                .to_owned(),
+        };
 
         Ok(Self {
             bind_addr,
@@ -113,6 +147,7 @@ impl Config {
                 "RUDD_REQUEST_TIMEOUT_SECS",
                 "30",
             )?),
+            storage,
         })
     }
 }
@@ -126,6 +161,20 @@ impl fmt::Debug for Config {
             .field("frontend_origin", &self.frontend_origin)
             .field("log_format", &self.log_format)
             .field("request_timeout", &self.request_timeout)
+            .field("storage", &self.storage)
+            .finish()
+    }
+}
+
+impl fmt::Debug for StorageConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StorageConfig")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("access_key", &self.access_key)
+            .field("secret_key", &"<redacted>")
+            .field("public_base_url", &self.public_base_url)
             .finish()
     }
 }
@@ -140,6 +189,16 @@ impl FromStr for LogFormat {
             _ => Err("expected `pretty` or `json`".to_owned()),
         }
     }
+}
+
+/// Reads a variable that must be set and non-empty.
+fn required(
+    lookup: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+) -> Result<String, ConfigError> {
+    lookup(name)
+        .filter(|v| !v.is_empty())
+        .ok_or(ConfigError::Missing(name))
 }
 
 /// Parses a variable's value, turning parse failures into [`ConfigError::Invalid`].
@@ -204,39 +263,60 @@ mod tests {
         Config::from_lookup(|k| vars.get(k).cloned())
     }
 
-    const DB: (&str, &str) = ("DATABASE_URL", "postgres://u:p@localhost/db");
+    /// The variables every config needs. Tests add or override on top.
+    const REQUIRED: [(&str, &str); 6] = [
+        ("DATABASE_URL", "postgres://u:p@localhost/db"),
+        ("S3_ENDPOINT", "http://localhost:9000"),
+        ("S3_BUCKET", "images"),
+        ("S3_ACCESS_KEY", "key"),
+        ("S3_SECRET_KEY", "s3-secret"),
+        ("S3_PUBLIC_BASE_URL", "https://images.example/"),
+    ];
+
+    /// [`REQUIRED`] plus `extra`. Later entries win.
+    fn with(extra: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+        REQUIRED.iter().chain(extra).copied().collect()
+    }
 
     #[test]
-    fn defaults_apply_when_only_database_url_is_set() {
-        let c = config(&[DB]).unwrap();
+    fn defaults_apply_when_only_required_variables_are_set() {
+        let c = config(&with(&[])).unwrap();
         assert_eq!(c.bind_addr, "127.0.0.1:8080".parse().unwrap());
         assert_eq!(c.frontend_origin, "http://localhost:5173");
         assert_eq!(c.log_format, LogFormat::Pretty);
         assert_eq!(c.request_timeout, Duration::from_secs(30));
         assert_eq!(c.db_max_connections, 5);
+        assert_eq!(c.storage.region, "fr-par");
+        assert_eq!(c.storage.public_base_url, "https://images.example");
     }
 
     #[test]
-    fn database_url_is_required() {
-        assert_eq!(
-            config(&[]).unwrap_err(),
-            ConfigError::Missing("DATABASE_URL")
-        );
-        assert_eq!(
-            config(&[("DATABASE_URL", "")]).unwrap_err(),
-            ConfigError::Missing("DATABASE_URL")
-        );
+    fn required_variables_are_required() {
+        for (name, _) in REQUIRED {
+            let missing: Vec<_> = REQUIRED
+                .iter()
+                .filter(|(k, _)| *k != name)
+                .copied()
+                .collect();
+            assert_eq!(config(&missing).unwrap_err(), ConfigError::Missing(name));
+            let empty = with(&[(name, "")]);
+            assert_eq!(config(&empty).unwrap_err(), ConfigError::Missing(name));
+        }
     }
 
     #[test]
     fn port_binds_all_interfaces_and_wins_over_bind_addr() {
-        let c = config(&[DB, ("PORT", "9999"), ("RUDD_BIND_ADDR", "127.0.0.1:1")]).unwrap();
+        let c = config(&with(&[
+            ("PORT", "9999"),
+            ("RUDD_BIND_ADDR", "127.0.0.1:1"),
+        ]))
+        .unwrap();
         assert_eq!(c.bind_addr, "0.0.0.0:9999".parse().unwrap());
     }
 
     #[test]
     fn invalid_values_name_the_variable() {
-        let err = config(&[DB, ("RUDD_LOG_FORMAT", "xml")]).unwrap_err();
+        let err = config(&with(&[("RUDD_LOG_FORMAT", "xml")])).unwrap_err();
         assert!(matches!(
             err,
             ConfigError::Invalid {
@@ -245,7 +325,7 @@ mod tests {
             }
         ));
 
-        let err = config(&[DB, ("PORT", "eighty")]).unwrap_err();
+        let err = config(&with(&[("PORT", "eighty")])).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid { name: "PORT", .. }));
     }
 
@@ -257,7 +337,7 @@ mod tests {
             "https://rudd.jssa.fi/app",
             "https://",
         ] {
-            let err = config(&[DB, ("RUDD_FRONTEND_ORIGIN", bad)]).unwrap_err();
+            let err = config(&with(&[("RUDD_FRONTEND_ORIGIN", bad)])).unwrap_err();
             assert!(
                 matches!(
                     err,
@@ -269,15 +349,16 @@ mod tests {
                 "{bad} should be rejected"
             );
         }
-        let c = config(&[DB, ("RUDD_FRONTEND_ORIGIN", "https://rudd.jssa.fi")]).unwrap();
+        let c = config(&with(&[("RUDD_FRONTEND_ORIGIN", "https://rudd.jssa.fi")])).unwrap();
         assert_eq!(c.frontend_origin, "https://rudd.jssa.fi");
     }
 
     #[test]
-    fn debug_output_hides_the_database_url() {
-        let c = config(&[DB]).unwrap();
+    fn debug_output_hides_secrets() {
+        let c = config(&with(&[])).unwrap();
         let debug = format!("{c:?}");
         assert!(!debug.contains("u:p@"), "{debug}");
+        assert!(!debug.contains("s3-secret"), "{debug}");
         assert!(debug.contains("<redacted>"));
     }
 }
