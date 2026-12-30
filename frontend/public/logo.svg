@@ -1,0 +1,19 @@
+<!--
+  Rudd app mark: an oval dressing-table mirror on its stand, after Mrs.
+  Rudd's clever dressing table. Theme colors: brown #603D29 background,
+  tan #d29573 frame, warm #f9ede6 glass. Placeholder until a designed logo
+  exists. App icons in every size are generated from this file
+  (vite.config.ts → pwaAssets).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#603D29"/>
+  <!-- glass -->
+  <ellipse cx="256" cy="226" rx="104" ry="136" fill="#f9ede6"/>
+  <!-- frame -->
+  <ellipse cx="256" cy="226" rx="104" ry="136" fill="none" stroke="#d29573" stroke-width="22"/>
+  <!-- highlight on the glass -->
+  <path d="M206 170 q16 -40 52 -52" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" opacity="0.8"/>
+  <!-- stand -->
+  <path d="M256 362 v42" stroke="#d29573" stroke-width="22" stroke-linecap="round"/>
+  <path d="M196 418 h120" stroke="#d29573" stroke-width="22" stroke-linecap="round"/>
+</svg>

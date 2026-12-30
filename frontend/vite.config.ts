@@ -19,7 +19,12 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
+import { minimal2023Preset } from "@vite-pwa/assets-generator/config";
+import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
+
+/** The accent brown, used behind app icons that the OS crops. */
+const BRAND_BROWN = "#603D29";
 
 /** A Vitest project running every story with fixed theme and language. */
 function storybookProject(theme: "light" | "dark", locale: "en" | "fi") {
@@ -56,6 +61,74 @@ export default defineConfig({
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    // Installable PWA (docs/architecture.md §5.1). See src/lib/pwa for the
+    // update and install flows.
+    VitePWA({
+      // A new version waits until the user taps "Reload" in a notification.
+      // It never reloads under someone mid-edit.
+      registerType: "prompt",
+      injectRegister: false,
+      // Icons in every size, generated from one source mark.
+      pwaAssets: {
+        image: "public/logo.svg",
+        // Maskable (Android adaptive) and Apple icons are cropped by the OS,
+        // so they get a full-bleed brand background instead of the default
+        // white padding, which would show as white corners.
+        preset: {
+          ...minimal2023Preset,
+          maskable: { sizes: [512], padding: 0.3, resizeOptions: { background: BRAND_BROWN } },
+          apple: { sizes: [180], padding: 0.15, resizeOptions: { background: BRAND_BROWN } },
+        },
+        overrideManifestIcons: true,
+        // The theme script in index.html owns <meta name="theme-color">.
+        injectThemeColor: false,
+      },
+      manifest: {
+        name: "Rudd",
+        short_name: "Rudd",
+        description: "Your makeup collection: what you have, what you use, and how you like it.",
+        lang: "en",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        background_color: "#f9ede6",
+        theme_color: "#f9ede6",
+        categories: ["lifestyle", "shopping"],
+      },
+      workbox: {
+        // Precache the app shell so it opens offline. Data comes from the
+        // persisted IndexedDB cache (lib/db). Only Latin font subsets: the
+        // others are fetched on demand if ever needed.
+        //
+        // No `webmanifest` here: the plugin adds the manifest itself, and a
+        // second entry with a different revision makes Workbox throw while
+        // the worker starts. Because that throw is async, the worker still
+        // activates, but with nothing cached and no routes, so it silently
+        // stops working offline. The pwa e2e test catches that.
+        globPatterns: ["**/*.{js,css,html,svg,png,ico}", "**/*-latin-*.woff2"],
+        globIgnores: ["**/*-latin-ext-*.woff2"],
+        navigateFallback: "/index.html",
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            // Public catalog images: immutable files, so cache-first. Users'
+            // own photos (user/…, presigned) are never cached: their URLs
+            // expire, and they're personal.
+            urlPattern: ({ url }) =>
+              /\/catalog\/[^/]+\/(thumb|display)\.(jpg|png)$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "catalog-images",
+              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+      // The service worker stays off in development: caching would hide
+      // code changes.
+      devOptions: { enabled: false },
+    }),
   ],
   resolve: {
     // `~/lib/api` instead of `../../../lib/api`.

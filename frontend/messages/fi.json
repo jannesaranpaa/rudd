@@ -29,5 +29,10 @@
   "validation_length": "Tarkista kentän pituus.",
   "validation_range": "Arvo on sallitun alueen ulkopuolella.",
   "validation_email": "Anna kelvollinen sähköpostiosoite.",
-  "validation_url": "Anna kelvollinen verkko-osoite."
+  "validation_url": "Anna kelvollinen verkko-osoite.",
+  "pwa_offline_ready": "Rudd toimii nyt myös ilman verkkoyhteyttä.",
+  "pwa_update_available": "Ruddista on saatavilla uusi versio.",
+  "pwa_update_reload": "Päivitä",
+  "pwa_install": "Asenna Rudd",
+  "pwa_install_ios_hint": "Asenna Rudd napauttamalla Jaa ja sitten Lisää Koti-valikkoon."
 }

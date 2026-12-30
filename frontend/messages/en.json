@@ -29,5 +29,10 @@
   "validation_length": "Check the length of this field.",
   "validation_range": "This value is out of range.",
   "validation_email": "Enter a valid email address.",
-  "validation_url": "Enter a valid web address."
+  "validation_url": "Enter a valid web address.",
+  "pwa_offline_ready": "Rudd now works offline.",
+  "pwa_update_available": "A new version of Rudd is available.",
+  "pwa_update_reload": "Reload",
+  "pwa_install": "Install Rudd",
+  "pwa_install_ios_hint": "To install Rudd, tap Share and then Add to Home Screen."
 }
