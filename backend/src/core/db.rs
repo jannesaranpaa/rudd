@@ -30,10 +30,20 @@ const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 ///
 /// Fails only if `DATABASE_URL` can't be parsed as a Postgres URL.
 pub fn pool(config: &Config) -> Result<PgPool, sqlx::Error> {
+    pool_for(&config.database_url, config.db_max_connections)
+}
+
+/// Builds a lazy pool for `url` with at most `max_connections`. `rudd
+/// migrate` uses it with one connection, since it has no full [`Config`].
+///
+/// # Errors
+///
+/// Fails only if `url` can't be parsed as a Postgres URL.
+pub fn pool_for(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
-        .max_connections(config.db_max_connections)
+        .max_connections(max_connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
-        .connect_lazy(&config.database_url)
+        .connect_lazy(url)
 }
 
 /// The schema migrations in `backend/migrations/`, embedded into the binary

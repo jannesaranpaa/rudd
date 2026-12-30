@@ -14,7 +14,7 @@ live at Cloudflare and are added by hand from a Terraform output (§4).
 |-------|----------|---------|
 | Web app | Object Storage bucket `rudd-jssa-site` (website mode) behind Edge Services | `https://rudd.jssa.fi` |
 | Catalog images | Bucket `rudd-jssa-images` (`catalog/` public, `user/` private) behind Edge Services | `https://images.rudd.jssa.fi` |
-| API | Serverless Container `api` (scales to zero), images in private registry `rudd-jssa` | `https://api.rudd.jssa.fi` |
+| API | Serverless Container `api` (scales to zero), images in private registry `rudd-jssa`. Created by the first release (§5) | `https://api.rudd.jssa.fi` |
 | Database | Serverless SQL Database `rudd` (PostgreSQL, scales to zero) | IAM-authenticated, TLS |
 | Email | Transactional Email domain, on the `essential` plan (300 emails a month included, no commitment) | sends from `mail.rudd.jssa.fi` |
 | Identities | IAM applications `rudd-api` (runtime) and `rudd-ci` (releases), least privilege | |
@@ -66,6 +66,10 @@ just infra-bootstrap apply
 just infra init
 just infra plan        # review: 28 resources on the first run (the API container comes with the first release)
 just infra apply
+
+# 3. The release workflow's key and settings, into GitHub's `production`
+#    environment. Again after rotating the CI key.
+just release-setup
 ```
 
 `infra/bootstrap/terraform.tfstate` stays on your machine (gitignored). If
@@ -96,6 +100,16 @@ Edge Services and Transactional Email check the records on their own
 schedule, and certificates and domain verification follow within minutes
 to hours.
 
+If they don't, nudge them. Edge Services only re-checks a domain when its
+DNS stage changes, and saving it with the same domain counts. Terraform
+sees no difference.
+
+```bash
+scw edge-services dns-stage list pipeline-id=<pipeline id>    # the stage's id
+scw edge-services dns-stage update <stage id> fqdns.0=rudd.jssa.fi
+scw tem domain check <domain id>                               # email
+```
+
 ### Attaching the API domain
 
 This happens after the first release (§5), once the container exists.
@@ -111,21 +125,58 @@ default in `infra/main/variables.tf` and commit the change.
 
 ## 5. Releases
 
-The release workflow (#18) uses the **`rudd-ci`** key, not yours:
+Publishing a GitHub Release tagged `vX.Y.Z` deploys it
+([`.github/workflows/release.yml`](../.github/workflows/release.yml)):
 
-```bash
-just infra output -json ci_credentials   # → GitHub Actions secrets
-```
+1. **API**: builds [`backend/Dockerfile`](../backend/Dockerfile) and pushes
+   `rudd-api:<tag>` to the registry.
+2. **Migrations**: runs `rudd migrate` from that same image, so the schema
+   is always the one the code was built for. Migrations must stay
+   compatible with the previous release, which keeps serving until step 3.
+3. **Deploy**: points the container at the new tag and waits until it's
+   ready and `/readyz` answers (which also checks the database).
+4. **Web app**: in parallel with the above, builds the frontend with
+   `VITE_API_URL=https://api.rudd.jssa.fi`. Once the API is live, uploads
+   it to the site bucket and purges the CDN.
 
-A release builds and pushes `rudd-api:<version>` to the registry, runs
-`rudd migrate` against the database, deploys that tag to the container
-(`api_image_tag`), uploads the web app to the site bucket, and purges the
-CDN.
+The workflow uses the **`rudd-ci`** key and the settings in the GitHub
+`production` environment, which `just release-setup` copies from Terraform.
+Your own key is never in GitHub.
 
-**The API container is created by the first release.** Scaleway won't
-create a container for an image that doesn't exist yet, so until then
-there's a registry and a namespace but no container. That's also when the
-`api.rudd.jssa.fi` record appears in `dns_records`.
+Who owns what: Terraform owns the container's settings (size, scaling,
+environment, secrets) and the release owns which image it runs. Terraform
+ignores the image after creating the container, so an apply never rolls
+the API back.
+
+Web app caching: hashed files under `assets/` are cached for a year and
+never deleted, since a browser or service worker still on the previous
+version may ask for them. Everything else (`index.html`, `sw.js`, the
+manifest) is revalidated on every load, so a release shows up right away.
+
+### The first release
+
+Scaleway won't create a container for an image that doesn't exist yet, so
+the first release creates it halfway through:
+
+1. Publish the release, e.g. `v0.1.0`. The **deploy API** job pushes the
+   image, migrates, and then stops with "There's no API container yet".
+2. Create the container from that image:
+   ```bash
+   just infra apply -var api_initial_image_tag=v0.1.0
+   ```
+   Then make the tag the variable's default in `infra/main/variables.tf`
+   and commit it. It must never go back to empty, or Terraform would
+   delete the container.
+3. Re-run the failed jobs of the release. Now the deploy finds the
+   container, and the web app is published.
+4. Add the `api.rudd.jssa.fi` record, which now appears in
+   `just infra output -json dns_records`, and attach the domain (§4).
+
+### Rolling back
+
+Publish a new release from the last good commit. Migrations don't run
+backwards, which is why they're always compatible with the previous
+release: an older API runs fine on a newer schema.
 
 ## 6. Changing infrastructure
 
@@ -147,5 +198,5 @@ expiry, so keys aren't rotated by accident. Rotate them before they expire:
 
 ```bash
 just infra apply -replace=scaleway_iam_api_key.api   # new DB URL and S3 keys roll out with the container
-just infra apply -replace=scaleway_iam_api_key.ci    # then update the GitHub Actions secrets
+just infra apply -replace=scaleway_iam_api_key.ci    # then: just release-setup
 ```

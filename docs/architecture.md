@@ -674,9 +674,16 @@ Labels are translation keys `product_type_<key>`.
 - **Migrations** are embedded in the binary and run as a separate step in the deploy workflow (`rudd migrate`)
   before the new container revision goes live. They are always backwards
   compatible with the previous release.
-- **Release flow**:
+- **Release flow** (`.github/workflows/release.yml`, runbook in
+  `docs/deployment.md` §5):
   1. A merge to `main` runs CI.
   2. Publishing a GitHub Release `vX.Y.Z` builds the container image and the
      frontend bundle.
-  3. The workflow runs migrations, deploys the container, and syncs the
-     frontend to the bucket.
+  3. The workflow runs migrations with the new image, deploys the
+     container and waits for `/readyz`. Only then does it sync the frontend
+     to the bucket and purge the CDN, so the web app is never newer than
+     the API it calls.
+  - Terraform owns the container's settings, and the release owns its
+    image (Terraform ignores the image after creating the container).
+  - Migrations run as `rudd-ci`, which may change the schema. The API's own
+    `rudd-api` identity can only read and write data.

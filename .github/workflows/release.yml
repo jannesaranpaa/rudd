@@ -1,0 +1,206 @@
+# Release: publishing a GitHub Release `vX.Y.Z` deploys it to production.
+#
+# 1. `check`: the tag is a semver version.
+# 2. `api` and `web` build in parallel. `api` pushes `rudd-api:<tag>`, runs
+#    the migrations with that same image, points the container at it and
+#    waits until it answers `/readyz`.
+# 3. `publish`: only once the new API is live, the web app goes to the site
+#    bucket and the CDN is purged. Migrations are backwards compatible with
+#    the previous release (docs/architecture.md §9), so the old web app keeps
+#    working against the new API in between.
+#
+# Every job runs in the `production` environment. Its secrets and variables
+# come from Terraform (`just release-setup`), and it uses the least-privilege
+# `rudd-ci` key, never the owner's. The runbook is docs/deployment.md §5.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+# One release at a time, and never cancelled halfway: a half-finished
+# deploy is worse than a late one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  check:
+    name: check tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: The tag is vX.Y.Z
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tags are vX.Y.Z (semver), got '$TAG'."
+            exit 1
+          fi
+
+  api:
+    name: deploy API
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      IMAGE: ${{ vars.RUDD_REGISTRY }}/rudd-api:${{ github.event.release.tag_name }}
+      SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: docker/setup-buildx-action@v4
+      # Scaleway's registry takes any user name with the secret key.
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.RUDD_REGISTRY }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+      - name: Build and push the image
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The released binary applies its own embedded migrations, before any
+      # traffic reaches it. A serverless database may be asleep, so the
+      # first connection can take a few seconds.
+      - name: Migrate the database
+        env:
+          DATABASE_URL: ${{ secrets.RUDD_DATABASE_URL }}
+        run: docker run --rm -e DATABASE_URL -e RUDD_LOG_FORMAT=json "$IMAGE" migrate
+
+      - name: Install the Scaleway CLI
+        uses: scaleway/action-scw@v0
+        with:
+          save-config: true
+          access-key: ${{ secrets.SCW_ACCESS_KEY }}
+          secret-key: ${{ secrets.SCW_SECRET_KEY }}
+          default-project-id: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+          default-organization-id: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+
+      # Terraform creates the container and owns its settings, and the
+      # release decides which image it runs (infra/main/api.tf).
+      - name: Deploy the container
+        id: deploy
+        env:
+          NAMESPACE_ID: ${{ vars.RUDD_CONTAINER_NAMESPACE_ID }}
+        run: |
+          id=$(scw container container list namespace-id="$NAMESPACE_ID" name=api -o json | jq -r '.[0].id // empty')
+          if [[ -z "$id" ]]; then
+            echo "::error::There's no API container yet. On the first release, create it from the image this run just pushed: just infra apply -var api_initial_image_tag=$TAG. Then re-run this job (docs/deployment.md §5)."
+            exit 1
+          fi
+          scw container container update "$id" image="$IMAGE" --wait -o json \
+            | jq -r '"url=\(.public_endpoint // ("https://" + .domain_name))"' >> "$GITHUB_OUTPUT"
+
+      # The container answers on its own endpoint even before api.<domain>
+      # is attached. /readyz checks the database too.
+      - name: The API is ready
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          for attempt in $(seq 1 12); do
+            if curl -fsS --max-time 10 "$URL/readyz"; then echo; exit 0; fi
+            echo "Not ready yet (attempt $attempt), retrying in 10 s"
+            sleep 10
+          done
+          echo "::error::The new API didn't become ready. Check its logs in the Scaleway console."
+          exit 1
+
+  web:
+    name: build web app
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        env:
+          VITE_API_URL: ${{ vars.RUDD_API_URL }}
+        run: pnpm -s build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: frontend/dist
+          retention-days: 7
+
+  publish:
+    name: publish web app
+    needs: [api, web]
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.SCW_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      AWS_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+      AWS_ENDPOINT_URL: https://s3.${{ vars.SCW_DEFAULT_REGION }}.scw.cloud
+      # Newer AWS CLIs add checksums by default that Scaleway's S3 doesn't
+      # support. Only send them where the S3 API requires them.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      BUCKET: s3://${{ vars.RUDD_SITE_BUCKET }}
+      SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: dist
+      # Hashed assets first, cached for good, and never deleted: a browser
+      # or service worker still on the previous version may ask for them.
+      - name: Upload assets
+        run: >-
+          aws s3 sync dist/assets "$BUCKET/assets"
+          --cache-control "public, max-age=31536000, immutable"
+      # Then everything else, which must always be revalidated: index.html,
+      # the service worker and the manifest point at the current assets.
+      # --delete removes files the new build no longer has (assets/ is
+      # excluded, so it's left alone).
+      - name: Upload the app shell
+        run: >-
+          aws s3 sync dist "$BUCKET" --exclude "assets/*" --delete
+          --cache-control "no-cache"
+      - name: Fix the manifest's content type
+        run: >-
+          aws s3 cp dist/manifest.webmanifest "$BUCKET/manifest.webmanifest"
+          --content-type application/manifest+json --cache-control "no-cache"
+      - name: Install the Scaleway CLI
+        uses: scaleway/action-scw@v0
+        with:
+          save-config: true
+          access-key: ${{ secrets.SCW_ACCESS_KEY }}
+          secret-key: ${{ secrets.SCW_SECRET_KEY }}
+          default-project-id: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+          default-organization-id: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+      - name: Purge the CDN
+        env:
+          PIPELINE_ID: ${{ vars.RUDD_SITE_PIPELINE_ID }}
+        run: scw edge-services purge-request create pipeline-id="$PIPELINE_ID" all=true
+      - name: The site is up
+        env:
+          SITE_URL: ${{ vars.RUDD_SITE_URL }}
+        run: curl -fsS --max-time 20 -o /dev/null -w "%{http_code} $SITE_URL\n" "$SITE_URL/"

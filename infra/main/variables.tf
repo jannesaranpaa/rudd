@@ -36,8 +36,13 @@ variable "operator_access_key" {
   type        = string
 }
 
-variable "api_image_tag" {
-  description = "Tag of the API image to run. Empty until the first release pushes an image (#18), and the container is only created once it's set."
+variable "api_initial_image_tag" {
+  description = <<-EOT
+    The API image tag the container is created from. Empty until the first
+    release has pushed an image, and the container exists only once it's
+    set, so it must never go back to empty. Later releases deploy their own
+    tag through the release workflow, not through this variable.
+  EOT
   type        = string
   default     = ""
 }

@@ -74,3 +74,9 @@ fdeflate = { opt-level = 3 }
 image-webp = { opt-level = 3 }
 gif = { opt-level = 3 }
 moxcms = { opt-level = 3 }
+
+# The release image. A smaller binary means a smaller image, and a smaller
+# image means a faster cold start when the container scales up from zero.
+[profile.release]
+lto = "thin"
+strip = true
