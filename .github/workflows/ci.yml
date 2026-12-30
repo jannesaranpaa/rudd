@@ -6,8 +6,7 @@
 # `just check` runs locally.
 #
 # Steps for tools that don't exist yet are added by the issues that introduce
-# them: frontend lint/typecheck/tests (#8), i18n key parity (#11), Storybook
-# and Playwright (#13).
+# them: i18n key parity (#11), Storybook and Playwright (#13).
 name: CI
 
 on:
@@ -111,6 +110,20 @@ jobs:
       # --frozen-lockfile fails if package.json and the lockfile disagree.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Format
+        run: pnpm -s format:check
+      - name: Lint
+        run: pnpm -s lint
+      - name: Type-check
+        run: pnpm -s typecheck
+      - name: Tests
+        run: pnpm -s test
+      - name: Build
+        run: pnpm -s build
+      # The build regenerates src/routeTree.gen.ts from src/routes/. A diff
+      # means someone changed routes without committing the generated tree.
+      - name: Route tree is up to date
+        run: git diff --exit-code -- src/routeTree.gen.ts
 
   secrets:
     name: secrets

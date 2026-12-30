@@ -47,10 +47,24 @@ psql:
 
 # ── Development ───────────────────────────────────────────────────────────
 
-# Run the app in development mode (backend for now; frontend joins in #8).
+# Run the whole app in development mode: API on :8080, web app on :5173.
 # Applies pending migrations first, so the schema always matches the code.
+# Ctrl-C stops both.
 dev: migrate
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'kill 0' EXIT
+    (cd {{ backend }} && cargo run -- serve) &
+    (cd {{ frontend }} && pnpm dev) &
+    wait
+
+# Run only the API server.
+dev-backend: migrate
     cd {{ backend }} && cargo run -- serve
+
+# Run only the web app (expects the API on :8080).
+dev-frontend:
+    cd {{ frontend }} && pnpm dev
 
 # Apply pending database migrations to the dev database.
 #
@@ -107,21 +121,38 @@ check: fmt-check lint lint-workflows openapi-check sqlx-check test
 # Format all code.
 fmt:
     cd {{ backend }} && cargo fmt
+    cd {{ frontend }} && pnpm -s format
 
 # Verify formatting without changing files.
 fmt-check:
     cd {{ backend }} && cargo fmt --check
+    cd {{ frontend }} && pnpm -s format:check
 
-# Lint all code (warnings are errors).
-lint:
+# Lint and type-check all code (warnings are errors).
+lint: lint-backend lint-frontend
+
+# Clippy with warnings as errors.
+lint-backend:
     cd {{ backend }} && cargo clippy --all-targets --locked -- -D warnings
+
+# ESLint (incl. a11y and no-hardcoded-text rules) and the TypeScript check.
+lint-frontend:
+    cd {{ frontend }} && pnpm -s lint && pnpm -s typecheck
 
 # Lint GitHub Actions workflows (same check as the `workflows` CI job).
 lint-workflows:
     docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
 # Run all tests.
-test: test-backend
+test: test-backend test-frontend
+
+# Run frontend unit and component tests (Vitest).
+test-frontend:
+    cd {{ frontend }} && pnpm -s test
+
+# Production build of the web app into frontend/dist.
+build-frontend:
+    cd {{ frontend }} && pnpm -s build
 
 # Run backend tests (needs `just up` once database tests exist).
 test-backend:
