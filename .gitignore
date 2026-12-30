@@ -31,3 +31,6 @@ test-results/
 
 # inlang/Paraglide compiler cache (generated).
 frontend/project.inlang/cache/
+
+# TanStack Router plugin temp files (generated).
+frontend/.tanstack/
