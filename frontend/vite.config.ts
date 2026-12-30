@@ -31,6 +31,15 @@ function storybookProject(theme: "light" | "dark", locale: "en" | "fi") {
   return {
     extends: true,
     plugins: [storybookTest({ configDir: ".storybook", initialGlobals: { theme, locale } })],
+    // Find every dependency before the first test runs. Otherwise Vite
+    // discovers imports (a Radix part, another icon) halfway through,
+    // re-bundles, and reloads the browser, and with a cold cache, as in
+    // CI, test files then fail to import.
+    optimizeDeps: {
+      // The app entry too: its graph (TanStack Router/Query/DB) also gets
+      // pulled in during story runs.
+      entries: ["index.html", "src/**/*.stories.tsx", ".storybook/preview.tsx"],
+    },
     test: {
       name: `stories-${theme}-${locale}`,
       browser: {

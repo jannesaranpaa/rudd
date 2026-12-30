@@ -41,5 +41,8 @@
   "ui_close": "Sulje",
   "ui_notifications": "Ilmoitukset",
   "ui_no_results": "Ei osumia",
-  "ui_dismiss": "Ohita"
+  "ui_dismiss": "Ohita",
+  "ui_remove": "Poista {label}",
+  "rating_value": "{value} tähteä viidestä",
+  "rating_none": "Ei arvioitu"
 }
