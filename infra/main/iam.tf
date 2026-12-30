@@ -56,7 +56,15 @@ resource "scaleway_iam_policy" "api" {
 resource "scaleway_iam_api_key" "api" {
   application_id     = scaleway_iam_application.api.id
   default_project_id = local.project_id
-  description        = "Rudd API runtime (managed by Terraform)"
+
+  # Scaleway gives new keys a one-year expiry. Without this, Terraform sees
+  # that as drift and replaces (rotates) the key on every apply, which would
+  # pull the credentials out from under the running app. Rotation is a
+  # deliberate step instead: see `api_key_expiry` and docs/deployment.md §6.
+  lifecycle {
+    ignore_changes = [expires_at]
+  }
+  description = "Rudd API runtime (managed by Terraform)"
 }
 
 resource "scaleway_iam_application" "ci" {
@@ -86,5 +94,13 @@ resource "scaleway_iam_policy" "ci" {
 resource "scaleway_iam_api_key" "ci" {
   application_id     = scaleway_iam_application.ci.id
   default_project_id = local.project_id
-  description        = "Rudd CI releases (managed by Terraform)"
+
+  # Scaleway gives new keys a one-year expiry. Without this, Terraform sees
+  # that as drift and replaces (rotates) the key on every apply, which would
+  # pull the credentials out from under the running app. Rotation is a
+  # deliberate step instead: see `api_key_expiry` and docs/deployment.md §6.
+  lifecycle {
+    ignore_changes = [expires_at]
+  }
+  description = "Rudd CI releases (managed by Terraform)"
 }
