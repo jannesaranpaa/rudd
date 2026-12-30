@@ -43,7 +43,8 @@ just new-migration <name>  # create backend/migrations/<timestamp>_<name>.sql
 just check         # everything CI runs: fmt, clippy, lint, typecheck, tests
 just test-backend  # cargo test (needs `just up`)
 just test-frontend # vitest + storybook tests
-just e2e           # playwright against the full stack
+just test-stories  # stories as tests in Chromium (both themes/languages, a11y)
+just e2e           # playwright against the full stack (alongside just dev)
 just openapi       # regenerate api/openapi.json AND frontend API types
 just sqlx-prepare  # refresh backend/.sqlx after changing queries (CI checks it)
 just storybook
