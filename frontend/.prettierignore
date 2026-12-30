@@ -7,3 +7,5 @@ src/lib/api/schema.d.ts
 src/paraglide
 project.inlang/cache
 storybook-static
+test-results
+playwright-report
