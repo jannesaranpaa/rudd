@@ -1,12 +1,15 @@
 # # The API: a Serverless Container built from images in a private registry
 #
-# The release workflow (#18) pushes `rudd-api:<version>` to the registry,
-# runs migrations, and deploys that tag through `api_image_tag`.
+# Terraform owns the container's configuration; the release workflow
+# (.github/workflows/release.yml) owns which image it runs. A release pushes
+# `rudd-api:<version>`, runs migrations, and points the container at the new
+# tag, so Terraform ignores `image` after creating the container.
 #
 # Scaleway refuses to create a container whose image doesn't exist yet,
 # even undeployed. So the container is created only once there's an image
-# (`api_image_tag` set), which is the first release. Until then the
-# registry and namespace are ready and the API simply doesn't exist yet.
+# (`api_initial_image_tag` set), which is after the first release has
+# pushed one (docs/deployment.md §5). Until then the registry and namespace
+# are ready and the API simply doesn't exist yet.
 
 resource "scaleway_registry_namespace" "main" {
   name        = var.name_prefix
@@ -20,14 +23,14 @@ resource "scaleway_container_namespace" "main" {
 }
 
 locals {
-  api_released = var.api_image_tag != ""
+  api_released = var.api_initial_image_tag != ""
 }
 
 resource "scaleway_container" "api" {
-  count          = local.api_released ? 1 : 0
-  name           = "api"
-  namespace_id   = scaleway_container_namespace.main.id
-  registry_image = "${scaleway_registry_namespace.main.endpoint}/rudd-api:${var.api_image_tag}"
+  count        = local.api_released ? 1 : 0
+  name         = "api"
+  namespace_id = scaleway_container_namespace.main.id
+  image        = "${scaleway_registry_namespace.main.endpoint}/rudd-api:${var.api_initial_image_tag}"
 
   # The server reads PORT (backend/src/core/config.rs).
   port = 8080
@@ -76,6 +79,12 @@ resource "scaleway_container" "api" {
     DATABASE_URL  = local.database_url
     S3_ACCESS_KEY = scaleway_iam_api_key.api.access_key
     S3_SECRET_KEY = scaleway_iam_api_key.api.secret_key
+  }
+
+  lifecycle {
+    # Releases deploy new tags. Without this, the next apply would roll the
+    # API back to the image it was created from.
+    ignore_changes = [image]
   }
 }
 

@@ -86,7 +86,9 @@ resource "scaleway_iam_policy" "ci" {
       "ObjectStorageObjectsDelete",
       "ObjectStorageBucketsRead",
       "EdgeServicesFullAccess",
-      "ServerlessSQLDatabaseDataReadWrite",
+      # Migrations create and alter tables. The DataReadWrite set
+      # the API has can't ("permission denied for schema public").
+      "ServerlessSQLDatabaseReadWrite",
     ]
   }
 }

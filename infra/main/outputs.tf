@@ -17,7 +17,7 @@ output "dns_records" {
     ],
     # The API's record exists once the container does (first release, #18).
     local.api_released ? [
-      { type = "CNAME", name = "api.${var.domain}", value = scaleway_container.api[0].domain_name, purpose = "API (Serverless Container)" },
+      { type = "CNAME", name = "api.${var.domain}", value = replace(scaleway_container.api[0].public_endpoint, "/^https?:\\/\\//", ""), purpose = "API (Serverless Container)" },
     ] : [],
     scaleway_tem_domain.main.dmarc_name == "" ? [] : [
       { type = "TXT", name = trimsuffix(scaleway_tem_domain.main.dmarc_name, "."), value = scaleway_tem_domain.main.dmarc_config, purpose = "email DMARC" },
@@ -54,12 +54,32 @@ output "smtp" {
 }
 
 output "ci_credentials" {
-  description = "Scaleway key for GitHub Actions secrets (SCW_ACCESS_KEY / SCW_SECRET_KEY)."
+  description = "Secrets of the GitHub `production` environment, which the release workflow uses (`just release-setup`)."
   sensitive   = true
   value = {
     access_key = scaleway_iam_api_key.ci.access_key
     secret_key = scaleway_iam_api_key.ci.secret_key
-    project_id = local.project_id
+    # Migrations run as the CI application, which may change the schema.
+    database_url = replace(
+      scaleway_sdb_sql_database.main.endpoint,
+      "postgres://",
+      "postgres://${scaleway_iam_application.ci.id}:${scaleway_iam_api_key.ci.secret_key}@",
+    )
+  }
+}
+
+output "release_settings" {
+  description = "Variables of the GitHub `production` environment, which the release workflow uses (`just release-setup`)."
+  value = {
+    SCW_DEFAULT_ORGANIZATION_ID = data.scaleway_account_project.current.organization_id
+    SCW_DEFAULT_PROJECT_ID      = local.project_id
+    SCW_DEFAULT_REGION          = var.region
+    RUDD_REGISTRY               = scaleway_registry_namespace.main.endpoint
+    RUDD_CONTAINER_NAMESPACE_ID = basename(scaleway_container_namespace.main.id)
+    RUDD_SITE_BUCKET            = scaleway_object_bucket.site.name
+    RUDD_SITE_PIPELINE_ID       = module.site_cdn.pipeline_id
+    RUDD_SITE_URL               = "https://${var.domain}"
+    RUDD_API_URL                = "https://api.${var.domain}"
   }
 }
 
