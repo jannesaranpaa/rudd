@@ -6,7 +6,7 @@
 # `just check` runs locally.
 #
 # Steps for tools that don't exist yet are added by the issues that introduce
-# them: i18n key parity (#11), Storybook and Playwright (#13).
+# them: Storybook and Playwright (#13).
 name: CI
 
 on:
@@ -108,8 +108,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       # --frozen-lockfile fails if package.json and the lockfile disagree.
+      # Installing also compiles the messages (the `prepare` script), which
+      # lint, type-check and tests need.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Every message exists in English and Finnish
+        run: pnpm -s i18n:check
       # The types are generated from api/openapi.json, which the backend job
       # checks against the code. Together they keep client and server in step.
       - name: API types match the OpenAPI spec

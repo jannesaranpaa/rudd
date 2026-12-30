@@ -28,5 +28,5 @@
 
     "paths": { "~/*": ["./src/*"] }
   },
-  "include": ["src", "vite.config.ts", "eslint.i18n.js"]
+  "include": ["src", "scripts", "vite.config.ts", "eslint.i18n.js"]
 }
