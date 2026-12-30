@@ -1,0 +1,4 @@
+# Only what the image build needs: sources, migrations, offline query data.
+target/
+tests/
+*.md
